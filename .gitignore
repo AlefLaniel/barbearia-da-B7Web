@@ -1,0 +1,28 @@
+# Dependências (ignora em back-end/ e front-end/)
+node_modules/
+
+# Builds e caches (TypeScript, Vite, Vitest)
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Variáveis de ambiente reais (segurança: nunca sobem)
+.env
+.env.*
+# Exceção: permite subir os arquivos de exemplo!
+!.env.example
+
+# Banco de dados SQLite local (sobe apenas schema, migrations e seed)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-journal
+
+# Logs e arquivos de sistema operacional / IDE
+*.log
+.DS_Store
+Thumbs.db

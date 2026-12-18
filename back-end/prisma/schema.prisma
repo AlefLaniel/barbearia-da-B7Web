@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Service {
+  id              String        @id @default(uuid())
+  name            String
+  durationMinutes Int
+  priceInCents    Int
+  description     String?
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  appointments    Appointment[]
+
+  @@map("services")
+}
+
+model BusinessHours {
+  id                  String   @id @default(uuid())
+  dayOfWeek           Int      @unique
+  isOpen              Boolean
+  openTime            String
+  closeTime           String
+  slotIntervalMinutes Int      @default(30)
+  updatedAt           DateTime @updatedAt
+
+  @@map("business_hours")
+}
+
+model Appointment {
+  id            String    @id @default(uuid())
+  serviceId     String
+  customerName  String
+  customerPhone String
+  customerEmail String?
+  startAt       DateTime
+  endAt         DateTime
+  status        String    @default("SCHEDULED")
+  createdAt     DateTime  @default(now())
+  cancelledAt   DateTime?
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@index([startAt, status])
+  @@index([customerPhone, startAt])
+  @@map("appointments")
+}

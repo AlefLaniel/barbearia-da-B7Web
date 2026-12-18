@@ -11,6 +11,10 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
+import { AppointmentsController } from '../../modules/appointments/appointments.controller.js';
+import { PrismaAppointmentsRepository } from '../../modules/appointments/appointments.repository.js';
+import { registerAppointmentsRoutes } from '../../modules/appointments/appointments.routes.js';
+import { AppointmentsService } from '../../modules/appointments/appointments.service.js';
 import { AvailabilityController } from '../../modules/availability/availability.controller.js';
 import { PrismaAvailabilityRepository } from '../../modules/availability/availability.repository.js';
 import { registerAvailabilityRoutes } from '../../modules/availability/availability.routes.js';
@@ -90,6 +94,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           name: 'Availability',
           description: 'Consulta pública de disponibilidade de horários por data e serviço',
         },
+        {
+          name: 'Appointments',
+          description:
+            'Criação transacional, listagem futura com filtros e cancelamento de agendamentos',
+        },
       ],
     },
     transform: jsonSchemaTransform,
@@ -149,6 +158,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   );
   const availabilityController = new AvailabilityController(availabilityService);
   registerAvailabilityRoutes(app, availabilityController);
+
+  const appointmentsRepository = new PrismaAppointmentsRepository(prismaClient);
+  const appointmentsService = new AppointmentsService(appointmentsRepository, {
+    timeZone: options.timeZone,
+    nowProvider: options.nowProvider,
+  });
+  const appointmentsController = new AppointmentsController(appointmentsService);
+  registerAppointmentsRoutes(app, appointmentsController);
 
   return app;
 }

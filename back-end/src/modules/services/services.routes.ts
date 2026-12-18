@@ -27,8 +27,10 @@ export function registerServicesRoutes(
           'Retorna por padrão apenas serviços ativos ordenados alfabeticamente. Informe ?includeInactive=true para incluir serviços desativados.',
         querystring: listServicesQuerySchema,
         response: {
-          200: serviceListResponseSchema,
-          400: errorResponseSchema,
+          200: serviceListResponseSchema.describe(
+            'Lista de serviços ordenada alfabeticamente',
+          ),
+          400: errorResponseSchema.describe('Parâmetros de consulta inválidos'),
         },
       },
     },
@@ -41,10 +43,12 @@ export function registerServicesRoutes(
       schema: {
         tags: ['Services'],
         summary: 'Cadastra um novo serviço',
+        description:
+          'Cria um novo serviço ativo no catálogo da barbearia com nome, duração em minutos, preço em centavos e descrição opcional.',
         body: createServiceBodySchema,
         response: {
-          201: serviceResponseSchema,
-          400: errorResponseSchema,
+          201: serviceResponseSchema.describe('Serviço cadastrado com sucesso'),
+          400: errorResponseSchema.describe('Dados de cadastro inválidos'),
         },
       },
     },
@@ -57,12 +61,14 @@ export function registerServicesRoutes(
       schema: {
         tags: ['Services'],
         summary: 'Atualiza parcialmente os dados de um serviço',
+        description:
+          'Atualiza um ou mais campos cadastrais (nome, duração, preço em centavos ou descrição) de um serviço existente.',
         params: serviceIdParamsSchema,
         body: updateServiceBodySchema,
         response: {
-          200: serviceResponseSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
+          200: serviceResponseSchema.describe('Serviço atualizado com sucesso'),
+          400: errorResponseSchema.describe('Parâmetros ou payload de atualização inválidos'),
+          404: errorResponseSchema.describe('Serviço não encontrado'),
         },
       },
     },
@@ -75,11 +81,13 @@ export function registerServicesRoutes(
       schema: {
         tags: ['Services'],
         summary: 'Desativa logicamente um serviço preservando seu histórico',
+        description:
+          'Marca o serviço como inativo (isActive = false), ocultando-o da listagem pública padrão e bloqueando novos agendamentos sem remover o histórico.',
         params: serviceIdParamsSchema,
         response: {
-          200: serviceResponseSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
+          200: serviceResponseSchema.describe('Serviço desativado com sucesso'),
+          400: errorResponseSchema.describe('UUID do serviço inválido'),
+          404: errorResponseSchema.describe('Serviço não encontrado'),
         },
       },
     },
@@ -92,11 +100,13 @@ export function registerServicesRoutes(
       schema: {
         tags: ['Services'],
         summary: 'Reativa um serviço previamente desativado',
+        description:
+          'Marca o serviço como ativo (isActive = true), tornando-o novamente disponível na listagem pública e para novos agendamentos.',
         params: serviceIdParamsSchema,
         response: {
-          200: serviceResponseSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
+          200: serviceResponseSchema.describe('Serviço reativado com sucesso'),
+          400: errorResponseSchema.describe('UUID do serviço inválido'),
+          404: errorResponseSchema.describe('Serviço não encontrado'),
         },
       },
     },

@@ -22,7 +22,9 @@ export function registerBusinessHoursRoutes(
         description:
           'Retorna a configuração dos 7 dias da semana ordenados de 0 (Domingo) a 6 (Sábado).',
         response: {
-          200: businessHoursListResponseSchema,
+          200: businessHoursListResponseSchema.describe(
+            'Configuração semanal completa do horário de funcionamento (0 a 6)',
+          ),
         },
       },
     },
@@ -39,8 +41,10 @@ export function registerBusinessHoursRoutes(
           'Substitui a configuração semanal completa garantindo formato HH:mm, openTime < closeTime nos dias abertos e slotIntervalMinutes positivo.',
         body: updateBusinessHoursBodySchema,
         response: {
-          200: businessHoursListResponseSchema,
-          400: errorResponseSchema,
+          200: businessHoursListResponseSchema.describe(
+            'Configuração semanal atualizada com sucesso',
+          ),
+          400: errorResponseSchema.describe('Configuração de expediente inválida'),
         },
       },
     },

@@ -6,12 +6,18 @@ import {
 import { ZodError, z } from 'zod';
 import { AppError, HTTP_STATUS } from '../../shared/errors/app-error.js';
 
-export const errorResponseSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-  }),
-});
+export const errorResponseSchema = z
+  .object({
+    error: z.object({
+      code: z
+        .string()
+        .describe('Código padronizado do erro para tratamento programático'),
+      message: z
+        .string()
+        .describe('Mensagem descritiva e amigável em português'),
+    }),
+  })
+  .describe('Estrutura padronizada de erro da API');
 
 export interface ErrorResponsePayload {
   error: {
@@ -89,6 +95,17 @@ export function errorHandler(
     'statusCode' in error && typeof error.statusCode === 'number'
       ? error.statusCode
       : undefined;
+
+  if (fastifyStatusCode === 415) {
+    return reply
+      .status(fastifyStatusCode)
+      .send(
+        buildErrorPayload(
+          'UNSUPPORTED_MEDIA_TYPE',
+          'O cabeçalho Content-Type deve ser application/json.',
+        ),
+      );
+  }
 
   if (
     fastifyStatusCode !== undefined &&

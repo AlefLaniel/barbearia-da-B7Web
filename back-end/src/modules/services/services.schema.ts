@@ -62,45 +62,73 @@ export const listServicesQuerySchema = z.object({
     })
     .optional()
     .default('false')
-    .transform((value) => value === 'true'),
+    .transform((value) => value === 'true')
+    .describe(
+      'Quando "true", inclui também os serviços desativados na listagem (padrão: "false")',
+    ),
 });
 
 export const serviceIdParamsSchema = z.object({
   id: z
     .string({ required_error: 'O ID do serviço é obrigatório.' })
-    .uuid('O ID do serviço deve ser um UUID válido.'),
+    .uuid('O ID do serviço deve ser um UUID válido.')
+    .describe('UUID identificador do serviço'),
 });
 
-export const createServiceBodySchema = z.object({
-  name: serviceNameSchema,
-  durationMinutes: serviceDurationMinutesSchema,
-  priceInCents: servicePriceInCentsSchema,
-  description: serviceDescriptionTextSchema
-    .nullable()
-    .optional()
-    .transform((value) => {
-      if (value === undefined || value === null || value.length === 0) {
-        return null;
-      }
-      return value;
-    }),
-});
-
-export const updateServiceBodySchema = z
-  .object({
-    name: serviceNameSchema.optional(),
-    durationMinutes: serviceDurationMinutesSchema.optional(),
-    priceInCents: servicePriceInCentsSchema.optional(),
+export const createServiceBodySchema = z.object(
+  {
+    name: serviceNameSchema.describe('Nome comercial do serviço (2 a 100 caracteres)'),
+    durationMinutes: serviceDurationMinutesSchema.describe(
+      'Duração estimada do serviço em minutos (5 a 480)',
+    ),
+    priceInCents: servicePriceInCentsSchema.describe(
+      'Preço do serviço em centavos (ex.: 4500 para R$ 45,00)',
+    ),
     description: serviceDescriptionTextSchema
       .nullable()
       .optional()
       .transform((value) => {
-        if (value === undefined) {
-          return undefined;
+        if (value === undefined || value === null || value.length === 0) {
+          return null;
         }
-        return value === null || value.length === 0 ? null : value;
-      }),
-  })
+        return value;
+      })
+      .describe('Descrição opcional do serviço (até 500 caracteres)'),
+  },
+  {
+    required_error: 'O corpo da requisição (body) é obrigatório.',
+    invalid_type_error: 'O corpo da requisição deve ser um objeto JSON válido.',
+  },
+);
+
+export const updateServiceBodySchema = z
+  .object(
+    {
+      name: serviceNameSchema
+        .optional()
+        .describe('Novo nome comercial do serviço (2 a 100 caracteres)'),
+      durationMinutes: serviceDurationMinutesSchema
+        .optional()
+        .describe('Nova duração estimada do serviço em minutos (5 a 480)'),
+      priceInCents: servicePriceInCentsSchema
+        .optional()
+        .describe('Novo preço do serviço em centavos'),
+      description: serviceDescriptionTextSchema
+        .nullable()
+        .optional()
+        .transform((value) => {
+          if (value === undefined) {
+            return undefined;
+          }
+          return value === null || value.length === 0 ? null : value;
+        })
+        .describe('Nova descrição do serviço (ou null/vazio para remover)'),
+    },
+    {
+      required_error: 'O corpo da requisição (body) é obrigatório.',
+      invalid_type_error: 'O corpo da requisição deve ser um objeto JSON válido.',
+    },
+  )
   .refine(
     (payload) => Object.values(payload).some((value) => value !== undefined),
     {
@@ -109,14 +137,22 @@ export const updateServiceBodySchema = z
   );
 
 export const serviceResponseSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  durationMinutes: z.number().int(),
-  priceInCents: z.number().int(),
-  description: z.string().nullable(),
-  isActive: z.boolean(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  id: z.string().uuid().describe('UUID identificador do serviço'),
+  name: z.string().describe('Nome comercial do serviço'),
+  durationMinutes: z.number().int().describe('Duração do serviço em minutos'),
+  priceInCents: z
+    .number()
+    .int()
+    .describe('Preço do serviço em centavos (ex.: 4500 = R$ 45,00)'),
+  description: z.string().nullable().describe('Descrição opcional do serviço'),
+  isActive: z
+    .boolean()
+    .describe('Indica se o serviço está ativo para novos agendamentos'),
+  createdAt: z.string().datetime().describe('Data/hora de criação em ISO-8601 UTC'),
+  updatedAt: z
+    .string()
+    .datetime()
+    .describe('Data/hora da última atualização em ISO-8601 UTC'),
 });
 
 export const serviceListResponseSchema = z.array(serviceResponseSchema);

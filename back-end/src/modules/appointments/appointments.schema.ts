@@ -71,59 +71,65 @@ const localTimeSchema = z
   .regex(TIME_HH_MM_REGEX, 'O horário (time) deve estar no formato HH:mm.')
   .refine(isValidTimeString, 'O horário (time) deve estar no formato HH:mm.');
 
-export const createAppointmentBodySchema = z.object({
-  serviceId: z
-    .string({
-      required_error: 'O identificador do serviço (serviceId) é obrigatório.',
-      invalid_type_error: 'O identificador do serviço (serviceId) deve ser um UUID.',
-    })
-    .trim()
-    .uuid('O identificador do serviço (serviceId) deve ser um UUID válido.')
-    .describe('UUID do serviço ativo a ser agendado'),
-  startAt: isoDateTimeWithOffsetSchema.describe(
-    'Data e hora de início do agendamento em ISO-8601 (UTC ou com offset, ex.: 2026-12-21T14:00:00-03:00)',
-  ),
-  customerName: z
-    .string({
-      required_error: 'O nome do cliente (customerName) é obrigatório.',
-      invalid_type_error: 'O nome do cliente (customerName) deve ser um texto.',
-    })
-    .trim()
-    .min(
-      MIN_CUSTOMER_NAME_LENGTH,
-      `O nome do cliente deve ter pelo menos ${MIN_CUSTOMER_NAME_LENGTH} caracteres.`,
-    )
-    .max(
-      MAX_CUSTOMER_NAME_LENGTH,
-      `O nome do cliente deve ter no máximo ${MAX_CUSTOMER_NAME_LENGTH} caracteres.`,
-    )
-    .describe('Nome completo do cliente'),
-  customerPhone: customerPhoneInputSchema.describe(
-    'Telefone do cliente com DDD (aceita máscara; será normalizado apenas para dígitos)',
-  ),
-  customerEmail: z
-    .string({
-      invalid_type_error: 'O e-mail do cliente (customerEmail) deve ser um texto.',
-    })
-    .trim()
-    .max(
-      MAX_CUSTOMER_EMAIL_LENGTH,
-      `O e-mail do cliente deve ter no máximo ${MAX_CUSTOMER_EMAIL_LENGTH} caracteres.`,
-    )
-    .refine(
-      (value) => value.length === 0 || emailCheckSchema.safeParse(value).success,
-      'O e-mail do cliente informado é inválido.',
-    )
-    .nullable()
-    .optional()
-    .transform((value) => {
-      if (value === undefined || value === null || value.length === 0) {
-        return null;
-      }
-      return value.toLowerCase();
-    })
-    .describe('E-mail opcional do cliente'),
-});
+export const createAppointmentBodySchema = z.object(
+  {
+    serviceId: z
+      .string({
+        required_error: 'O identificador do serviço (serviceId) é obrigatório.',
+        invalid_type_error: 'O identificador do serviço (serviceId) deve ser um UUID.',
+      })
+      .trim()
+      .uuid('O identificador do serviço (serviceId) deve ser um UUID válido.')
+      .describe('UUID do serviço ativo a ser agendado'),
+    startAt: isoDateTimeWithOffsetSchema.describe(
+      'Data e hora de início do agendamento em ISO-8601 (UTC ou com offset, ex.: 2026-12-21T14:00:00-03:00)',
+    ),
+    customerName: z
+      .string({
+        required_error: 'O nome do cliente (customerName) é obrigatório.',
+        invalid_type_error: 'O nome do cliente (customerName) deve ser um texto.',
+      })
+      .trim()
+      .min(
+        MIN_CUSTOMER_NAME_LENGTH,
+        `O nome do cliente deve ter pelo menos ${MIN_CUSTOMER_NAME_LENGTH} caracteres.`,
+      )
+      .max(
+        MAX_CUSTOMER_NAME_LENGTH,
+        `O nome do cliente deve ter no máximo ${MAX_CUSTOMER_NAME_LENGTH} caracteres.`,
+      )
+      .describe('Nome completo do cliente'),
+    customerPhone: customerPhoneInputSchema.describe(
+      'Telefone do cliente com DDD (aceita máscara; será normalizado apenas para dígitos)',
+    ),
+    customerEmail: z
+      .string({
+        invalid_type_error: 'O e-mail do cliente (customerEmail) deve ser um texto.',
+      })
+      .trim()
+      .max(
+        MAX_CUSTOMER_EMAIL_LENGTH,
+        `O e-mail do cliente deve ter no máximo ${MAX_CUSTOMER_EMAIL_LENGTH} caracteres.`,
+      )
+      .refine(
+        (value) => value.length === 0 || emailCheckSchema.safeParse(value).success,
+        'O e-mail do cliente informado é inválido.',
+      )
+      .nullable()
+      .optional()
+      .transform((value) => {
+        if (value === undefined || value === null || value.length === 0) {
+          return null;
+        }
+        return value.toLowerCase();
+      })
+      .describe('E-mail opcional do cliente'),
+  },
+  {
+    required_error: 'O corpo da requisição (body) é obrigatório.',
+    invalid_type_error: 'O corpo da requisição deve ser um objeto JSON válido.',
+  },
+);
 
 export const listAppointmentsQuerySchema = z.object({
   date: civilDateSchema
@@ -155,26 +161,32 @@ export const appointmentIdParamsSchema = z.object({
 });
 
 export const cancelAppointmentByLookupBodySchema = z
-  .object({
-    customerPhone: customerPhoneInputSchema.describe(
-      'Telefone do cliente utilizado no agendamento (com ou sem máscara)',
-    ),
-    startAt: isoDateTimeWithOffsetSchema
-      .optional()
-      .describe(
-        'Instante ISO-8601 do início do agendamento (alternativa ao par date + time)',
+  .object(
+    {
+      customerPhone: customerPhoneInputSchema.describe(
+        'Telefone do cliente utilizado no agendamento (com ou sem máscara)',
       ),
-    date: civilDateSchema
-      .optional()
-      .describe(
-        'Data civil do agendamento no fuso da barbearia (YYYY-MM-DD), usada em conjunto com time',
-      ),
-    time: localTimeSchema
-      .optional()
-      .describe(
-        'Horário local do agendamento no fuso da barbearia (HH:mm), usado em conjunto com date',
-      ),
-  })
+      startAt: isoDateTimeWithOffsetSchema
+        .optional()
+        .describe(
+          'Instante ISO-8601 do início do agendamento (alternativa ao par date + time)',
+        ),
+      date: civilDateSchema
+        .optional()
+        .describe(
+          'Data civil do agendamento no fuso da barbearia (YYYY-MM-DD), usada em conjunto com time',
+        ),
+      time: localTimeSchema
+        .optional()
+        .describe(
+          'Horário local do agendamento no fuso da barbearia (HH:mm), usado em conjunto com date',
+        ),
+    },
+    {
+      required_error: 'O corpo da requisição (body) é obrigatório.',
+      invalid_type_error: 'O corpo da requisição deve ser um objeto JSON válido.',
+    },
+  )
   .superRefine((payload, ctx) => {
     const hasStartAt = payload.startAt !== undefined;
     const hasDate = payload.date !== undefined;
@@ -210,24 +222,58 @@ export const cancelAppointmentByLookupBodySchema = z
     }
   });
 
-export const appointmentServiceSummarySchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  durationMinutes: z.number().int().positive(),
-  priceInCents: z.number().int().nonnegative(),
-});
+export const appointmentServiceSummarySchema = z
+  .object({
+    id: z.string().uuid().describe('UUID do serviço agendado'),
+    name: z.string().describe('Nome do serviço agendado'),
+    durationMinutes: z
+      .number()
+      .int()
+      .positive()
+      .describe('Duração do serviço em minutos'),
+    priceInCents: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('Preço do serviço em centavos'),
+  })
+  .describe('Resumo do serviço vinculado ao agendamento');
 
 export const appointmentResponseSchema = z.object({
-  id: z.string().uuid(),
-  serviceId: z.string().uuid(),
-  customerName: z.string(),
-  customerPhone: z.string(),
-  customerEmail: z.string().email().nullable(),
-  startAt: z.string().datetime(),
-  endAt: z.string().datetime(),
-  status: z.enum([APPOINTMENT_STATUS.SCHEDULED, APPOINTMENT_STATUS.CANCELLED]),
-  createdAt: z.string().datetime(),
-  cancelledAt: z.string().datetime().nullable(),
+  id: z
+    .string()
+    .uuid()
+    .describe('UUID identificador do agendamento (utilizável para cancelamento por ID)'),
+  serviceId: z.string().uuid().describe('UUID do serviço vinculado'),
+  customerName: z.string().describe('Nome do cliente'),
+  customerPhone: z
+    .string()
+    .describe('Telefone do cliente normalizado apenas com dígitos numéricos'),
+  customerEmail: z
+    .string()
+    .email()
+    .nullable()
+    .describe('E-mail do cliente em minúsculas, ou null quando não informado'),
+  startAt: z
+    .string()
+    .datetime()
+    .describe('Instante de início do agendamento em ISO-8601 UTC'),
+  endAt: z
+    .string()
+    .datetime()
+    .describe('Instante de término calculado automaticamente (startAt + durationMinutes)'),
+  status: z
+    .enum([APPOINTMENT_STATUS.SCHEDULED, APPOINTMENT_STATUS.CANCELLED])
+    .describe('Status atual do agendamento (SCHEDULED ou CANCELLED)'),
+  createdAt: z
+    .string()
+    .datetime()
+    .describe('Data/hora de criação do registro em ISO-8601 UTC'),
+  cancelledAt: z
+    .string()
+    .datetime()
+    .nullable()
+    .describe('Data/hora do cancelamento em ISO-8601 UTC, ou null enquanto ativo'),
   service: appointmentServiceSummarySchema,
 });
 

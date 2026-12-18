@@ -116,16 +116,23 @@ export const businessHoursDayInputSchema = z
   });
 
 export const updateBusinessHoursBodySchema = z
-  .object({
-    days: z
-      .array(businessHoursDayInputSchema, {
-        required_error: 'A lista de horários da semana (days) é obrigatória.',
-      })
-      .length(
-        DAYS_IN_WEEK,
-        `É obrigatório informar a configuração completa dos ${DAYS_IN_WEEK} dias da semana (0 a 6).`,
-      ),
-  })
+  .object(
+    {
+      days: z
+        .array(businessHoursDayInputSchema, {
+          required_error: 'A lista de horários da semana (days) é obrigatória.',
+        })
+        .length(
+          DAYS_IN_WEEK,
+          `É obrigatório informar a configuração completa dos ${DAYS_IN_WEEK} dias da semana (0 a 6).`,
+        )
+        .describe('Configuração dos 7 dias da semana (0 = Domingo a 6 = Sábado)'),
+    },
+    {
+      required_error: 'O corpo da requisição (body) é obrigatório.',
+      invalid_type_error: 'O corpo da requisição deve ser um objeto JSON válido.',
+    },
+  )
   .superRefine((payload, ctx) => {
     const seenDays = new Set<number>();
 
@@ -143,13 +150,25 @@ export const updateBusinessHoursBodySchema = z
   });
 
 export const businessHoursResponseSchema = z.object({
-  id: z.string().uuid(),
-  dayOfWeek: z.number().int().min(MIN_DAY_OF_WEEK).max(MAX_DAY_OF_WEEK),
-  isOpen: z.boolean(),
-  openTime: z.string(),
-  closeTime: z.string(),
-  slotIntervalMinutes: z.number().int().positive(),
-  updatedAt: z.string().datetime(),
+  id: z.string().uuid().describe('UUID do registro de expediente diário'),
+  dayOfWeek: z
+    .number()
+    .int()
+    .min(MIN_DAY_OF_WEEK)
+    .max(MAX_DAY_OF_WEEK)
+    .describe('Dia da semana (0 = Domingo a 6 = Sábado)'),
+  isOpen: z.boolean().describe('Indica se a barbearia abre neste dia da semana'),
+  openTime: z.string().describe('Horário local de abertura (HH:mm)'),
+  closeTime: z.string().describe('Horário local de fechamento (HH:mm)'),
+  slotIntervalMinutes: z
+    .number()
+    .int()
+    .positive()
+    .describe('Intervalo em minutos da grade de horários candidatos'),
+  updatedAt: z
+    .string()
+    .datetime()
+    .describe('Data/hora da última atualização em ISO-8601 UTC'),
 });
 
 export const businessHoursListResponseSchema = z.array(businessHoursResponseSchema);

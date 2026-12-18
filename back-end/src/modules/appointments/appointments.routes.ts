@@ -27,11 +27,15 @@ export function registerAppointmentsRoutes(
           'Registra um novo agendamento validando, dentro de transação ACID, serviço ativo, data/hora futura, enquadramento integral no expediente semanal da barbearia e ausência de sobreposição com outros agendamentos SCHEDULED.',
         body: createAppointmentBodySchema,
         response: {
-          201: appointmentResponseSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          409: errorResponseSchema,
-          422: errorResponseSchema,
+          201: appointmentResponseSchema.describe('Agendamento criado com sucesso'),
+          400: errorResponseSchema.describe('Dados de entrada inválidos'),
+          404: errorResponseSchema.describe('Serviço não encontrado'),
+          409: errorResponseSchema.describe(
+            'Conflito de horário com outro agendamento ativo (SCHEDULED)',
+          ),
+          422: errorResponseSchema.describe(
+            'Violação de regra de negócio (serviço inativo, horário no passado ou fora do expediente)',
+          ),
         },
       },
     },
@@ -48,8 +52,10 @@ export function registerAppointmentsRoutes(
           'Lista agendamentos futuros (startAt >= agora e status = SCHEDULED) ordenados cronologicamente (startAt ASC), com suporte a filtros combináveis por data (YYYY-MM-DD) e cliente (nome, e-mail ou dígitos do telefone).',
         querystring: listAppointmentsQuerySchema,
         response: {
-          200: appointmentListResponseSchema,
-          400: errorResponseSchema,
+          200: appointmentListResponseSchema.describe(
+            'Lista de agendamentos futuros ativos ordenada por startAt ASC',
+          ),
+          400: errorResponseSchema.describe('Filtros de consulta inválidos'),
         },
       },
     },
@@ -66,10 +72,10 @@ export function registerAppointmentsRoutes(
           'Realiza o cancelamento lógico de um agendamento ativo (SCHEDULED -> CANCELLED), registrando cancelledAt e liberando imediatamente o horário na grade de disponibilidade.',
         params: appointmentIdParamsSchema,
         response: {
-          200: appointmentResponseSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          409: errorResponseSchema,
+          200: appointmentResponseSchema.describe('Agendamento cancelado com sucesso'),
+          400: errorResponseSchema.describe('UUID do agendamento inválido'),
+          404: errorResponseSchema.describe('Agendamento não encontrado'),
+          409: errorResponseSchema.describe('O agendamento informado já está cancelado'),
         },
       },
     },
@@ -86,10 +92,14 @@ export function registerAppointmentsRoutes(
           'Localiza e cancela um agendamento ativo combinando o telefone do cliente (com ou sem máscara) com startAt (ISO-8601) ou com o par date (YYYY-MM-DD) e time (HH:mm) no fuso da barbearia.',
         body: cancelAppointmentByLookupBodySchema,
         response: {
-          200: appointmentResponseSchema,
-          400: errorResponseSchema,
-          404: errorResponseSchema,
-          409: errorResponseSchema,
+          200: appointmentResponseSchema.describe('Agendamento localizado e cancelado com sucesso'),
+          400: errorResponseSchema.describe(
+            'Payload inválido (telefone inválido ou combinação incorreta de startAt vs. date + time)',
+          ),
+          404: errorResponseSchema.describe(
+            'Nenhum agendamento encontrado para o telefone e data/hora informados',
+          ),
+          409: errorResponseSchema.describe('O agendamento localizado já está cancelado'),
         },
       },
     },

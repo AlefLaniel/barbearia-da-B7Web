@@ -49,12 +49,19 @@ function resolveCorsOrigin(rawOrigin: string): boolean | string[] {
     .filter((origin) => origin.length > 0);
 }
 
-const healthResponseSchema = z.object({
-  status: z.literal('ok'),
-  service: z.string(),
-  timezone: z.string(),
-  timestamp: z.string().datetime(),
-});
+const healthResponseSchema = z
+  .object({
+    status: z.literal('ok').describe('Indicador de disponibilidade operacional'),
+    service: z.string().describe('Identificador do serviço da API'),
+    timezone: z
+      .string()
+      .describe('Fuso horário IANA configurado para operação da barbearia'),
+    timestamp: z
+      .string()
+      .datetime()
+      .describe('Instante atual do servidor em formato ISO-8601 UTC'),
+  })
+  .describe('Estado operacional saudável da API');
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
@@ -77,6 +84,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           'API REST pública e operacional para gestão de serviços, expediente, disponibilidade e agendamentos da barbearia.',
         version: '1.0.0',
       },
+      servers: [
+        {
+          url: `http://localhost:${env.PORT}`,
+          description: 'Servidor local de desenvolvimento',
+        },
+      ],
       tags: [
         {
           name: 'Health',
@@ -121,6 +134,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       schema: {
         tags: ['Health'],
         summary: 'Verifica a saúde operacional da API',
+        description:
+          'Retorna o status operacional do servidor HTTP, o identificador do serviço, o fuso horário configurado e o timestamp atual.',
         response: {
           200: healthResponseSchema,
         },

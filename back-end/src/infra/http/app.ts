@@ -1,6 +1,7 @@
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import type { PrismaClient } from '@prisma/client';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import {
   jsonSchemaTransform,
@@ -10,11 +11,27 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
+import { AvailabilityController } from '../../modules/availability/availability.controller.js';
+import { PrismaAvailabilityRepository } from '../../modules/availability/availability.repository.js';
+import { registerAvailabilityRoutes } from '../../modules/availability/availability.routes.js';
+import { AvailabilityService } from '../../modules/availability/availability.service.js';
+import { BusinessHoursController } from '../../modules/business-hours/business-hours.controller.js';
+import { PrismaBusinessHoursRepository } from '../../modules/business-hours/business-hours.repository.js';
+import { registerBusinessHoursRoutes } from '../../modules/business-hours/business-hours.routes.js';
+import { BusinessHoursService } from '../../modules/business-hours/business-hours.service.js';
+import { ServicesController } from '../../modules/services/services.controller.js';
+import { PrismaServicesRepository } from '../../modules/services/services.repository.js';
+import { registerServicesRoutes } from '../../modules/services/services.routes.js';
+import { ServicesService } from '../../modules/services/services.service.js';
+import { prisma as defaultPrismaClient } from '../database/prisma-client.js';
 import { errorHandler, notFoundHandler } from './error-handler.js';
 
 export interface BuildAppOptions {
   logger?: FastifyServerOptions['logger'];
   corsOrigin?: string;
+  prismaClient?: PrismaClient;
+  timeZone?: string;
+  nowProvider?: () => Date;
 }
 
 function resolveCorsOrigin(rawOrigin: string): boolean | string[] {
@@ -61,6 +78,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           name: 'Health',
           description: 'Monitoramento e disponibilidade do serviço HTTP',
         },
+        {
+          name: 'Services',
+          description: 'Catálogo e gestão lógica dos serviços da barbearia',
+        },
+        {
+          name: 'Business Hours',
+          description: 'Consulta e configuração do horário de funcionamento semanal',
+        },
+        {
+          name: 'Availability',
+          description: 'Consulta pública de disponibilidade de horários por data e serviço',
+        },
       ],
     },
     transform: jsonSchemaTransform,
@@ -95,6 +124,31 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       timestamp: new Date().toISOString(),
     }),
   );
+
+  const prismaClient = options.prismaClient ?? defaultPrismaClient;
+
+  const servicesRepository = new PrismaServicesRepository(prismaClient);
+  const servicesService = new ServicesService(servicesRepository);
+  const servicesController = new ServicesController(servicesService);
+  registerServicesRoutes(app, servicesController);
+
+  const businessHoursRepository = new PrismaBusinessHoursRepository(prismaClient);
+  const businessHoursService = new BusinessHoursService(businessHoursRepository);
+  const businessHoursController = new BusinessHoursController(businessHoursService);
+  registerBusinessHoursRoutes(app, businessHoursController);
+
+  const availabilityRepository = new PrismaAvailabilityRepository(prismaClient);
+  const availabilityService = new AvailabilityService(
+    servicesRepository,
+    businessHoursRepository,
+    availabilityRepository,
+    {
+      timeZone: options.timeZone,
+      nowProvider: options.nowProvider,
+    },
+  );
+  const availabilityController = new AvailabilityController(availabilityService);
+  registerAvailabilityRoutes(app, availabilityController);
 
   return app;
 }

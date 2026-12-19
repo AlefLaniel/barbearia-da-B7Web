@@ -1,6 +1,6 @@
 import { FeedbackBanner } from '../../../shared/components/FeedbackBanner';
 import { formatCurrencyFromCents } from '../../../shared/formatters/currency-formatter';
-import { formatDateTime } from '../../../shared/formatters/datetime-formatter';
+import { useBarbershopTime } from '../../../app/BarbershopTime';
 import type { Appointment } from '../../booking/booking.types';
 
 interface CancelledAppointmentSummaryProps {
@@ -9,6 +9,7 @@ interface CancelledAppointmentSummaryProps {
 }
 
 export function CancelledAppointmentSummary({ appointment, onReset }: CancelledAppointmentSummaryProps) {
+  const { formatDateTime } = useBarbershopTime();
   return (
     <div className="space-y-4">
       <FeedbackBanner

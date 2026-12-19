@@ -144,7 +144,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     async () => ({
       status: 'ok' as const,
       service: 'barbearia-b7web-api',
-      timezone: env.BARBERSHOP_TIMEZONE,
+      timezone: options.timeZone ?? env.BARBERSHOP_TIMEZONE,
       timestamp: new Date().toISOString(),
     }),
   );

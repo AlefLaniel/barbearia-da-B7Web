@@ -5,7 +5,7 @@ import {
   isApiClientError,
 } from '../../../infra/http/api-client';
 import { FeedbackBanner } from '../../../shared/components/FeedbackBanner';
-import { toIsoDateString } from '../../../shared/formatters/datetime-formatter';
+import { useBarbershopTime } from '../../../app/BarbershopTime';
 import { APPOINTMENT_CONFLICT_CODE } from '../booking.api';
 import type { CustomerDetailsFormValues } from '../booking.schema';
 import type { Appointment, AvailabilitySlot } from '../booking.types';
@@ -37,7 +37,7 @@ function buildSubmitFeedback(error: unknown): SubmitFeedback {
 }
 
 export function BookingPage() {
-  const today = toIsoDateString(new Date());
+  const today = useBarbershopTime().today();
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState(today);
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null);

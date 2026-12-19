@@ -38,6 +38,12 @@ describe('Infraestrutura HTTP — Healthcheck, OpenAPI e Tratamento de Erros', (
     expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
   });
 
+  it('informa o mesmo fuso configurado para os agendamentos', async () => {
+    app = await buildApp({ logger: false, timeZone: 'America/Manaus' });
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(response.json().timezone).toBe('America/Manaus');
+  });
+
   it('deve expor a especificação OpenAPI e a interface Swagger em /docs', async () => {
     app = await buildApp({ logger: false });
 

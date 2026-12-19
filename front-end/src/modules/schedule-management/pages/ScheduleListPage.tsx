@@ -2,10 +2,7 @@ import { CalendarClock, CalendarDays, Loader2, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getUserFacingErrorMessage } from '../../../infra/http/api-client';
 import { FeedbackBanner } from '../../../shared/components/FeedbackBanner';
-import {
-  formatDate,
-  formatTime,
-} from '../../../shared/formatters/datetime-formatter';
+import { useBarbershopTime } from '../../../app/BarbershopTime';
 import type { Appointment } from '../../booking/booking.types';
 import { useCancelScheduledAppointment, useFutureAppointments } from '../hooks/useAppointments';
 
@@ -86,6 +83,7 @@ function AppointmentEntry({
   isCancelling,
   onRequestCancellation,
 }: AppointmentEntryProps) {
+  const { formatDate, formatTime } = useBarbershopTime();
   return (
     <article
       aria-label={`Agendamento de ${appointment.customerName}`}
@@ -151,6 +149,7 @@ function AppointmentList({
   pendingAppointmentId,
   onRequestCancellation,
 }: AppointmentListProps) {
+  const { formatDate, formatTime } = useBarbershopTime();
   return (
     <>
       <ul aria-label="Agendamentos futuros" className="space-y-3 md:hidden">
@@ -216,6 +215,7 @@ function AppointmentList({
 }
 
 export function ScheduleListPage() {
+  const { formatDate, formatTime } = useBarbershopTime();
   const [date, setDate] = useState('');
   const [customer, setCustomer] = useState('');
   const [debouncedCustomer, setDebouncedCustomer] = useState('');

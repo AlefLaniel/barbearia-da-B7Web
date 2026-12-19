@@ -2,7 +2,7 @@ import { CheckCircle2, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatCurrencyFromCents } from '../../../shared/formatters/currency-formatter';
-import { formatLongDate, formatTime } from '../../../shared/formatters/datetime-formatter';
+import { useBarbershopTime } from '../../../app/BarbershopTime';
 import { formatPhoneInput } from '../../../shared/formatters/phone-formatter';
 import type { Appointment } from '../booking.types';
 
@@ -20,6 +20,7 @@ const COPY_STATUS_MESSAGES: Record<CopyStatus, string> = {
 };
 
 export function BookingConfirmation({ appointment, onNewBooking }: BookingConfirmationProps) {
+  const { formatLongDate, formatTime } = useBarbershopTime();
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
 
   async function handleCopyId() {

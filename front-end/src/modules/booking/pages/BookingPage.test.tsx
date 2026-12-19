@@ -2,10 +2,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../../app/providers';
 import { ApiClientError } from '../../../infra/http/api-client';
-import { toIsoDateString } from '../../../shared/formatters/datetime-formatter';
 import type { Appointment, BookableService, DayAvailability } from '../booking.types';
 import { BookingPage } from './BookingPage';
 
@@ -39,7 +38,7 @@ const SERVICES: BookableService[] = [
   },
 ];
 
-const TODAY = toIsoDateString(new Date());
+const TODAY = '2030-01-07';
 
 const OPEN_DAY: DayAvailability = {
   date: TODAY,
@@ -90,7 +89,13 @@ async function fillValidCustomerDetails(user: ReturnType<typeof userEvent.setup>
 }
 
 describe('BookingPage', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2030-01-07T11:00:00Z'));
     mockedBookingApi.listActiveServices.mockResolvedValue(SERVICES);
     mockedBookingApi.getAvailability.mockResolvedValue(OPEN_DAY);
   });
@@ -171,6 +176,7 @@ describe('BookingPage', () => {
       customerPhone: '(11) 99999-8888',
       customerEmail: null,
     });
+    expect(screen.getByText('09:00 às 09:30')).toBeInTheDocument();
     expect(screen.getByTestId('appointment-id')).toHaveTextContent(CREATED_APPOINTMENT.id);
     expect(screen.getByRole('link', { name: /cancelar/i })).toHaveAttribute('href', '/cancelar');
 

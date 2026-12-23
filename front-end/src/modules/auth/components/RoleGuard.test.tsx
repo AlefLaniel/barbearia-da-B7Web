@@ -38,6 +38,14 @@ const mockedBusinessHoursApi = vi.hoisted(() => ({
   updateBusinessHours: vi.fn(),
 }));
 
+const mockedUsersManagementApi = vi.hoisted(() => ({
+  listUsers: vi.fn(),
+  createUser: vi.fn(),
+  updateUser: vi.fn(),
+  deactivateUser: vi.fn(),
+  activateUser: vi.fn(),
+}));
+
 vi.mock('../auth.api', () => ({
   authApi: mockedAuthApi,
 }));
@@ -74,6 +82,16 @@ vi.mock(
       typeof import('../../schedule-management/business-hours.api')
     >()),
     businessHoursApi: mockedBusinessHoursApi,
+  }),
+);
+
+vi.mock(
+  '../../users-management/users-management.api',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('../../users-management/users-management.api')
+    >()),
+    usersManagementApi: mockedUsersManagementApi,
   }),
 );
 
@@ -115,6 +133,7 @@ describe('RoleGuard, GuestOnlyRoute e restauração de sessão no AuthContext', 
     mockedScheduleApi.listFutureAppointments.mockResolvedValue([]);
     mockedServicesApi.listAllServices.mockResolvedValue([]);
     mockedBusinessHoursApi.listBusinessHours.mockResolvedValue([]);
+    mockedUsersManagementApi.listUsers.mockResolvedValue([]);
   });
 
   it.each([

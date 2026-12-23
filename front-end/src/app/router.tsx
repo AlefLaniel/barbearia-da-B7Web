@@ -15,6 +15,7 @@ import { CancelAppointmentPage } from '../modules/customer-appointments/pages/Ca
 import { BusinessHoursPage } from '../modules/schedule-management/pages/BusinessHoursPage';
 import { ScheduleListPage } from '../modules/schedule-management/pages/ScheduleListPage';
 import { ServicesManagementPage } from '../modules/services-management/pages/ServicesManagementPage';
+import { UsersManagementPage } from '../modules/users-management/pages/UsersManagementPage';
 import { AppLayout } from '../shared/components/AppLayout';
 import { FeedbackBanner } from '../shared/components/FeedbackBanner';
 
@@ -46,42 +47,6 @@ function MyAppointmentsPlaceholderPage() {
             className="inline-flex items-center rounded-lg bg-stone-950 px-4 py-2 text-xs font-semibold text-stone-50 transition-colors hover:bg-stone-800"
           >
             Agendar novo horário
-          </Link>
-        }
-      />
-    </section>
-  );
-}
-
-function TeamManagementPlaceholderPage() {
-  return (
-    <section
-      aria-labelledby="team-management-placeholder-heading"
-      className="space-y-6"
-    >
-      <header className="space-y-2">
-        <h1
-          id="team-management-placeholder-heading"
-          className="text-2xl font-bold tracking-tight text-stone-950 sm:text-3xl"
-        >
-          Gestão de Equipe
-        </h1>
-        <p className="text-sm text-stone-600 sm:text-base">
-          Administre contas de funcionários, administradores e clientes da
-          barbearia.
-        </p>
-      </header>
-
-      <FeedbackBanner
-        variant="info"
-        title="Módulo em preparação"
-        message="O cadastro, a edição de perfis e a ativação ou desativação de membros da equipe serão disponibilizados na próxima etapa."
-        action={
-          <Link
-            to="/admin/agenda"
-            className="inline-flex items-center rounded-lg bg-stone-950 px-4 py-2 text-xs font-semibold text-stone-50 transition-colors hover:bg-stone-800"
-          >
-            Voltar para Agenda
           </Link>
         }
       />
@@ -209,7 +174,7 @@ export const appRoutes: RouteObject[] = [
             path: '/admin/equipe',
             element: (
               <RoleGuard allowedRoles={['ADMIN']}>
-                <TeamManagementPlaceholderPage />
+                <UsersManagementPage />
               </RoleGuard>
             ),
           },

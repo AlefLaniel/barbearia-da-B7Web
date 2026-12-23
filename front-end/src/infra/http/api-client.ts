@@ -56,12 +56,16 @@ export function getUserFacingErrorMessage(error: unknown): string {
 export type QueryParamPrimitive = string | number | boolean | null | undefined;
 export type QueryParamsRecord = Record<string, QueryParamPrimitive>;
 
+export type AuthTokenProvider = () => string | null;
+export type UnauthorizedHandler = () => void;
+
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   query?: QueryParamsRecord;
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  skipAuth?: boolean;
 }
 
 export type BodylessRequestOptions = Omit<ApiRequestOptions, 'method' | 'body'>;
@@ -69,9 +73,13 @@ export type BodylessRequestOptions = Omit<ApiRequestOptions, 'method' | 'body'>;
 export interface ApiClientConfig {
   baseUrl?: string;
   fetchFn?: typeof fetch;
+  tokenProvider?: AuthTokenProvider | null;
+  onUnauthorized?: UnauthorizedHandler | null;
 }
 
 export interface ApiClient {
+  setTokenProvider(provider: AuthTokenProvider | null): void;
+  setOnUnauthorized(handler: UnauthorizedHandler | null): void;
   request<TResponse>(path: string, options?: ApiRequestOptions): Promise<TResponse>;
   get<TResponse>(path: string, options?: BodylessRequestOptions): Promise<TResponse>;
   post<TResponse, TBody = unknown>(
@@ -90,6 +98,29 @@ export interface ApiClient {
     options?: BodylessRequestOptions,
   ): Promise<TResponse>;
   delete<TResponse>(path: string, options?: BodylessRequestOptions): Promise<TResponse>;
+}
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/api/auth/login',
+  '/api/auth/register',
+]);
+
+function normalizePath(path: string): string {
+  const withLeadingSlash = path.startsWith('/') ? path : `/${path}`;
+  const withoutQuery = withLeadingSlash.split('?')[0] ?? withLeadingSlash;
+  return withoutQuery.replace(/\/+$/, '') || '/';
+}
+
+function isPublicAuthPath(path: string): boolean {
+  return PUBLIC_AUTH_PATHS.has(normalizePath(path));
+}
+
+function hasAuthorizationHeader(headers: Record<string, string>): boolean {
+  return Object.keys(headers).some(
+    (headerName) => headerName.toLowerCase() === 'authorization',
+  );
 }
 
 function isAbortError(error: unknown): boolean {
@@ -122,6 +153,14 @@ function isBackendErrorPayload(payload: unknown): payload is BackendErrorPayload
 }
 
 function getFallbackHttpMessage(statusCode: number): string {
+  if (statusCode === 401) {
+    return 'Sua sessão expirou ou não está autenticada. Faça login novamente.';
+  }
+
+  if (statusCode === 403) {
+    return 'Você não tem permissão para realizar esta operação.';
+  }
+
   if (statusCode === 404) {
     return 'O recurso solicitado não foi encontrado.';
   }
@@ -192,21 +231,51 @@ async function throwHttpError(response: Response, rawText: string): Promise<neve
 
 export function createApiClient(config: ApiClientConfig = {}): ApiClient {
   const baseUrl = config.baseUrl ?? env.VITE_API_BASE_URL;
-  const fetchFn = config.fetchFn ?? globalThis.fetch.bind(globalThis);
+  const fetchFn: typeof fetch =
+    config.fetchFn ?? ((input, init) => globalThis.fetch(input, init));
+  let tokenProvider: AuthTokenProvider | null = config.tokenProvider ?? null;
+  let onUnauthorized: UnauthorizedHandler | null = config.onUnauthorized ?? null;
+
+  function setTokenProvider(provider: AuthTokenProvider | null): void {
+    tokenProvider = provider;
+  }
+
+  function setOnUnauthorized(handler: UnauthorizedHandler | null): void {
+    onUnauthorized = handler;
+  }
 
   async function request<TResponse>(
     path: string,
     options: ApiRequestOptions = {},
   ): Promise<TResponse> {
-    const { method = 'GET', query, body, headers = {}, signal } = options;
+    const {
+      method = 'GET',
+      query,
+      body,
+      headers = {},
+      signal,
+      skipAuth = false,
+    } = options;
     const url = buildRequestUrl(baseUrl, path, query);
     const hasJsonBody = body !== undefined;
+    const isPublicAuth = isPublicAuthPath(path);
 
     const requestHeaders: Record<string, string> = {
       Accept: 'application/json',
       ...(hasJsonBody ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     };
+
+    const hasExplicitAuthorization = hasAuthorizationHeader(requestHeaders);
+    let wasAuthenticated = hasExplicitAuthorization;
+
+    if (!skipAuth && !isPublicAuth && !hasExplicitAuthorization) {
+      const token = tokenProvider?.()?.trim() ?? '';
+      if (token.length > 0) {
+        requestHeaders.Authorization = `Bearer ${token}`;
+        wasAuthenticated = true;
+      }
+    }
 
     let response: Response;
     try {
@@ -232,6 +301,10 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
     const rawText = await response.text();
 
     if (!response.ok) {
+      if (response.status === 401 && wasAuthenticated && !isPublicAuth) {
+        onUnauthorized?.();
+      }
+
       return throwHttpError(response, rawText);
     }
 
@@ -243,6 +316,8 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
   }
 
   return {
+    setTokenProvider,
+    setOnUnauthorized,
     request,
     get: <TResponse>(path: string, options?: BodylessRequestOptions) =>
       request<TResponse>(path, { ...options, method: 'GET' }),

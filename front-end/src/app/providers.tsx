@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { AuthProvider } from '../modules/auth/AuthContext';
+import type { AuthUser } from '../modules/auth/auth.types';
 
 const DEFAULT_STALE_TIME_MS = 30_000;
 
@@ -21,13 +23,20 @@ export function createAppQueryClient(): QueryClient {
 export interface AppProvidersProps {
   children: ReactNode;
   queryClient?: QueryClient;
+  initialAuthUser?: AuthUser | null;
 }
 
-export function AppProviders({ children, queryClient }: AppProvidersProps) {
+export function AppProviders({
+  children,
+  queryClient,
+  initialAuthUser,
+}: AppProvidersProps) {
   const [defaultQueryClient] = useState(createAppQueryClient);
   const activeClient = queryClient ?? defaultQueryClient;
 
   return (
-    <QueryClientProvider client={activeClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={activeClient}>
+      <AuthProvider initialUser={initialAuthUser}>{children}</AuthProvider>
+    </QueryClientProvider>
   );
 }

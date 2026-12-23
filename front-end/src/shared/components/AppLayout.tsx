@@ -1,86 +1,151 @@
 import {
   CalendarCheck,
   CalendarClock,
+  CalendarRange,
   CalendarX2,
   Clock,
+  LogOut,
   Menu,
   Scissors,
   Sparkles,
-  Wrench,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../modules/auth/AuthContext';
+import {
+  getHomePathForRole,
+  ROLE_LABELS,
+  type UserRole,
+} from '../../modules/auth/auth.types';
 
 interface NavigationItem {
   label: string;
   to: string;
   exact?: boolean;
+  isShortcut?: boolean;
   Icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>;
 }
 
-const CUSTOMER_NAV_ITEMS: readonly NavigationItem[] = [
-  {
-    label: 'Agendar',
-    to: '/',
-    exact: true,
-    Icon: CalendarCheck,
-  },
-  {
-    label: 'Cancelar Agendamento',
-    to: '/cancelar',
-    Icon: CalendarX2,
-  },
-];
+const NAV_ITEMS_BY_ROLE: Record<UserRole, readonly NavigationItem[]> = {
+  CUSTOMER: [
+    {
+      label: 'Agendar',
+      to: '/',
+      exact: true,
+      Icon: CalendarCheck,
+    },
+    {
+      label: 'Meus Agendamentos',
+      to: '/meus-agendamentos',
+      Icon: CalendarRange,
+    },
+    {
+      label: 'Cancelar',
+      to: '/cancelar',
+      Icon: CalendarX2,
+    },
+  ],
+  EMPLOYEE: [
+    {
+      label: 'Agenda',
+      to: '/admin/agenda',
+      Icon: CalendarClock,
+    },
+    {
+      label: 'Agendar',
+      to: '/',
+      exact: true,
+      isShortcut: true,
+      Icon: CalendarCheck,
+    },
+  ],
+  ADMIN: [
+    {
+      label: 'Agenda',
+      to: '/admin/agenda',
+      Icon: CalendarClock,
+    },
+    {
+      label: 'Serviços',
+      to: '/admin/servicos',
+      Icon: Sparkles,
+    },
+    {
+      label: 'Expediente',
+      to: '/admin/expediente',
+      Icon: Clock,
+    },
+    {
+      label: 'Equipe',
+      to: '/admin/equipe',
+      Icon: Users,
+    },
+    {
+      label: 'Agendar',
+      to: '/',
+      exact: true,
+      isShortcut: true,
+      Icon: CalendarCheck,
+    },
+  ],
+};
 
-const ADMIN_NAV_ITEMS: readonly NavigationItem[] = [
-  {
-    label: 'Agenda',
-    to: '/admin/agenda',
-    Icon: CalendarClock,
-  },
-  {
-    label: 'Serviços',
-    to: '/admin/servicos',
-    Icon: Sparkles,
-  },
-  {
-    label: 'Expediente',
-    to: '/admin/expediente',
-    Icon: Clock,
-  },
-];
+const ROLE_BADGE_CLASSES: Record<UserRole, string> = {
+  CUSTOMER:
+    'border-stone-700 bg-stone-800/90 text-stone-200',
+  EMPLOYEE:
+    'border-amber-500/30 bg-stone-800 text-amber-200',
+  ADMIN:
+    'border-amber-400/50 bg-amber-500/15 text-amber-300',
+};
 
 export interface AppLayoutProps {
   children?: ReactNode;
 }
 
-function getCustomerNavLinkClass(isActive: boolean): string {
+function getNavLinkClass(isActive: boolean, isShortcut = false): string {
   const baseClass =
-    'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors';
+    'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors';
 
   if (isActive) {
     return `${baseClass} bg-amber-500 text-stone-950 font-semibold shadow-xs`;
   }
 
+  if (isShortcut) {
+    return `${baseClass} border border-stone-700 bg-stone-900/90 text-amber-300 hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200`;
+  }
+
   return `${baseClass} text-stone-200 hover:bg-stone-800/90 hover:text-white`;
 }
 
-function getAdminNavLinkClass(isActive: boolean): string {
-  const baseClass =
-    'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors';
-
-  if (isActive) {
-    return `${baseClass} bg-stone-800 text-amber-300 ring-1 ring-amber-500/40 font-semibold`;
+function getContextBannerText(role: UserRole, pathname: string): string {
+  if (role === 'CUSTOMER') {
+    return 'Autoatendimento do Cliente — Agende, acompanhe ou gerencie seu horário sem filas';
   }
 
-  return `${baseClass} text-stone-300 hover:bg-stone-800/80 hover:text-stone-100`;
+  if (pathname === '/') {
+    return 'Modo Recepção — Agendamento rápido para atendimento de clientes na barbearia';
+  }
+
+  if (role === 'EMPLOYEE') {
+    return 'Operação da Barbearia — Acompanhamento e controle da agenda de atendimentos';
+  }
+
+  return 'Painel Administrativo — Gestão completa de agenda, catálogo, expediente e equipe';
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const { user, logout } = useAuth();
   const location = useLocation();
-  const isAdminArea = location.pathname.startsWith('/admin');
+  const navigate = useNavigate();
+
+  const activeRole: UserRole = user?.role ?? 'CUSTOMER';
+  const navigationItems = NAV_ITEMS_BY_ROLE[activeRole];
+  const homePath = getHomePathForRole(activeRole);
+  const isStaffRole = activeRole === 'EMPLOYEE' || activeRole === 'ADMIN';
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -103,6 +168,12 @@ export function AppLayout({ children }: AppLayoutProps) {
     };
   }, [isMobileMenuOpen]);
 
+  function handleLogout() {
+    setIsMobileMenuOpen(false);
+    logout();
+    navigate('/login', { replace: true });
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 text-stone-900">
       <a
@@ -116,7 +187,7 @@ export function AppLayout({ children }: AppLayoutProps) {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Link
-              to="/"
+              to={homePath}
               className="group inline-flex items-center gap-3 rounded-lg py-1 pr-2 text-left"
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-stone-950 shadow-xs transition-transform group-hover:scale-105">
@@ -135,15 +206,17 @@ export function AppLayout({ children }: AppLayoutProps) {
 
           <div className="hidden lg:flex lg:items-center lg:gap-4">
             <nav
-              aria-label="Área do Cliente"
+              aria-label="Navegação principal"
               className="flex items-center gap-1.5"
             >
-              {CUSTOMER_NAV_ITEMS.map(({ label, to, exact, Icon }) => (
+              {navigationItems.map(({ label, to, exact, isShortcut, Icon }) => (
                 <NavLink
                   key={to}
                   to={to}
                   end={exact}
-                  className={({ isActive }) => getCustomerNavLinkClass(isActive)}
+                  className={({ isActive }) =>
+                    getNavLinkClass(isActive, isShortcut)
+                  }
                 >
                   <Icon aria-hidden="true" className="h-4 w-4" />
                   <span>{label}</span>
@@ -151,32 +224,33 @@ export function AppLayout({ children }: AppLayoutProps) {
               ))}
             </nav>
 
-            <div
-              aria-hidden="true"
-              className="h-6 w-px bg-stone-800"
-            />
+            {user ? (
+              <>
+                <div aria-hidden="true" className="h-6 w-px bg-stone-800" />
 
-            <nav
-              aria-label="Gestão da Barbearia"
-              className="flex items-center gap-1 rounded-xl border border-stone-800 bg-stone-900/90 px-2.5 py-1.5"
-            >
-              <span className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold tracking-wider text-stone-400 uppercase">
-                <Wrench aria-hidden="true" className="h-3.5 w-3.5 text-amber-400" />
-                Gestão
-              </span>
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2 text-right">
+                    <span className="max-w-44 truncate text-sm font-medium text-stone-100">
+                      {user.name}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${ROLE_BADGE_CLASSES[user.role]}`}
+                    >
+                      {ROLE_LABELS[user.role]}
+                    </span>
+                  </div>
 
-              {ADMIN_NAV_ITEMS.map(({ label, to, exact, Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={exact}
-                  className={({ isActive }) => getAdminNavLinkClass(isActive)}
-                >
-                  <Icon aria-hidden="true" className="h-4 w-4" />
-                  <span>{label}</span>
-                </NavLink>
-              ))}
-            </nav>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-200 transition-colors hover:border-stone-600 hover:bg-stone-800 hover:text-white"
+                  >
+                    <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span>Sair</span>
+                  </button>
+                </div>
+              </>
+            ) : null}
           </div>
 
           <button
@@ -205,55 +279,58 @@ export function AppLayout({ children }: AppLayoutProps) {
             className="border-t border-stone-800 bg-stone-950 px-4 pt-3 pb-5 sm:px-6 lg:hidden"
           >
             <div className="space-y-4">
-              <nav aria-label="Área do Cliente Mobile" className="space-y-1.5">
-                <p className="px-2 text-xs font-semibold tracking-wider text-stone-400 uppercase">
-                  Área do Cliente
-                </p>
-                <div className="flex flex-col gap-1">
-                  {CUSTOMER_NAV_ITEMS.map(({ label, to, exact, Icon }) => (
+              {user ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/90 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-stone-100">
+                      {user.name}
+                    </p>
+                    <p className="truncate text-xs text-stone-400">
+                      {user.email}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${ROLE_BADGE_CLASSES[user.role]}`}
+                  >
+                    {ROLE_LABELS[user.role]}
+                  </span>
+                </div>
+              ) : null}
+
+              <nav
+                aria-label="Navegação principal mobile"
+                className="flex flex-col gap-1"
+              >
+                {navigationItems.map(
+                  ({ label, to, exact, isShortcut, Icon }) => (
                     <NavLink
                       key={to}
                       to={to}
                       end={exact}
                       onClick={() => setIsMobileMenuOpen(false)}
                       className={({ isActive }) =>
-                        getCustomerNavLinkClass(isActive)
+                        getNavLinkClass(isActive, isShortcut)
                       }
                     >
                       <Icon aria-hidden="true" className="h-4 w-4" />
                       <span>{label}</span>
                     </NavLink>
-                  ))}
-                </div>
+                  ),
+                )}
               </nav>
 
-              <div className="border-t border-stone-800 pt-3">
-                <nav
-                  aria-label="Gestão da Barbearia Mobile"
-                  className="space-y-1.5"
-                >
-                  <p className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold tracking-wider text-amber-400 uppercase">
-                    <Wrench aria-hidden="true" className="h-3.5 w-3.5" />
-                    Gestão da Barbearia
-                  </p>
-                  <div className="flex flex-col gap-1">
-                    {ADMIN_NAV_ITEMS.map(({ label, to, exact, Icon }) => (
-                      <NavLink
-                        key={to}
-                        to={to}
-                        end={exact}
-                        onClick={() => setIsMobileMenuOpen(false)}
-                        className={({ isActive }) =>
-                          getAdminNavLinkClass(isActive)
-                        }
-                      >
-                        <Icon aria-hidden="true" className="h-4 w-4" />
-                        <span>{label}</span>
-                      </NavLink>
-                    ))}
-                  </div>
-                </nav>
-              </div>
+              {user ? (
+                <div className="border-t border-stone-800 pt-3">
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-4 py-2.5 text-sm font-semibold text-stone-200 transition-colors hover:bg-stone-800 hover:text-white"
+                  >
+                    <LogOut aria-hidden="true" className="h-4 w-4" />
+                    <span>Sair da conta</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -261,18 +338,14 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       <div
         className={`border-b text-xs font-medium ${
-          isAdminArea
+          isStaffRole
             ? 'border-amber-200 bg-amber-50/90 text-amber-950'
             : 'border-stone-200 bg-white text-stone-600'
         }`}
       >
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2 sm:px-6 lg:px-8">
-          <span>
-            {isAdminArea
-              ? 'Painel da Barbearia — Gestão operacional de agenda, catálogo e expediente'
-              : 'Autoatendimento do Cliente — Agende ou gerencie seu horário sem filas'}
-          </span>
-          <span className="hidden sm:inline text-stone-500">
+          <span>{getContextBannerText(activeRole, location.pathname)}</span>
+          <span className="hidden text-stone-500 sm:inline">
             Seg a Sáb • Horário agendado
           </span>
         </div>

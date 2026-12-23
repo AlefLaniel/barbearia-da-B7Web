@@ -46,7 +46,9 @@ describe('apiClient', () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(createJsonResponse(201, { id: 'appt-1' }))
-      .mockResolvedValueOnce(createJsonResponse(200, { id: 'appt-1', status: 'CANCELLED' }));
+      .mockResolvedValueOnce(
+        createJsonResponse(200, { id: 'appt-1', status: 'CANCELLED' }),
+      );
 
     const client = createApiClient({
       baseUrl: 'http://localhost:3333/api',
@@ -65,6 +67,103 @@ describe('apiClient', () => {
     expect(patchInit?.headers).toEqual({
       Accept: 'application/json',
     });
+  });
+
+  it('injeta header Authorization Bearer quando o tokenProvider retorna um token válido', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => createJsonResponse(200, { id: 'user-1' }));
+
+    let currentToken: string | null = 'jwt-token-123';
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3333/api',
+      fetchFn: fetchMock,
+      tokenProvider: () => currentToken,
+    });
+
+    await client.get('/auth/me');
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
+      Accept: 'application/json',
+      Authorization: 'Bearer jwt-token-123',
+    });
+
+    currentToken = null;
+    await client.get('/services');
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({
+      Accept: 'application/json',
+    });
+  });
+
+  it('não envia token Bearer em rotas públicas de login/cadastro ou com skipAuth', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        createJsonResponse(200, { token: 'novo-jwt' }),
+      );
+
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3333/api',
+      fetchFn: fetchMock,
+      tokenProvider: () => 'token-antigo',
+    });
+
+    await client.post('/auth/login', { email: 'a@b.com', password: '123456' });
+    await client.post('/auth/register', {
+      name: 'Ana',
+      email: 'a@b.com',
+      phone: '11999998888',
+      password: '123456',
+    });
+    await client.get('/services', { skipAuth: true });
+
+    for (const call of fetchMock.mock.calls) {
+      const headers = call[1]?.headers as Record<string, string>;
+      expect(headers.Authorization).toBeUndefined();
+    }
+  });
+
+  it('aciona onUnauthorized ao receber 401 em requisição autenticada, mas ignora 401 em login/cadastro ou sem token', async () => {
+    const onUnauthorized = vi.fn();
+    const unauthorizedResponse = () =>
+      createJsonResponse(401, {
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Sessão inválida ou expirada.',
+        },
+      });
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => unauthorizedResponse());
+
+    const client = createApiClient({
+      baseUrl: 'http://localhost:3333/api',
+      fetchFn: fetchMock,
+    });
+    client.setOnUnauthorized(onUnauthorized);
+
+    // 1) Sem token -> não foi requisição autenticada, não dispara onUnauthorized
+    await expect(client.get('/appointments')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+    });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    // 2) Com token em /auth/login -> rota pública de auth, não dispara onUnauthorized
+    client.setTokenProvider(() => 'jwt-valido');
+    await expect(
+      client.post('/auth/login', { email: 'x@y.com', password: 'errada' }),
+    ).rejects.toMatchObject({
+      statusCode: 401,
+    });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    // 3) Com token em rota protegida -> dispara onUnauthorized exatamente uma vez
+    await expect(client.get('/auth/me')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
   it('traduz respostas de erro padronizadas do back-end (error.code e error.message)', async () => {

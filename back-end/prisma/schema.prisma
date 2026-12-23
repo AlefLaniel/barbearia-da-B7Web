@@ -7,6 +7,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id           String        @id @default(uuid())
+  name         String
+  email        String        @unique
+  phone        String
+  passwordHash String
+  role         String        @default("CUSTOMER")
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  appointments Appointment[]
+
+  @@index([role, isActive])
+  @@index([phone])
+  @@map("users")
+}
+
 model Service {
   id              String        @id @default(uuid())
   name            String
@@ -36,6 +53,7 @@ model BusinessHours {
 model Appointment {
   id            String    @id @default(uuid())
   serviceId     String
+  customerId    String?
   customerName  String
   customerPhone String
   customerEmail String?
@@ -45,9 +63,11 @@ model Appointment {
   createdAt     DateTime  @default(now())
   cancelledAt   DateTime?
 
-  service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  service  Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  customer User?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([startAt, status])
   @@index([customerPhone, startAt])
+  @@index([customerId, startAt])
   @@map("appointments")
 }

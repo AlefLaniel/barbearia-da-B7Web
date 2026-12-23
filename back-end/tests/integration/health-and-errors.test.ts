@@ -164,25 +164,34 @@ describe('Infraestrutura HTTP — Healthcheck, OpenAPI e Tratamento de Erros', (
 });
 
 describe('Configuração de Ambiente (parseEnv)', () => {
-  it('deve validar variáveis válidas e aplicar coerção numérica em PORT', () => {
+  it('deve validar variáveis válidas, aplicar coerção numérica em PORT e padrão em JWT_EXPIRES_IN_SECONDS', () => {
     const parsed = parseEnv({
       NODE_ENV: 'test',
       PORT: '4000',
       DATABASE_URL: 'file:./dev.db',
       BARBERSHOP_TIMEZONE: 'America/Sao_Paulo',
       CORS_ORIGIN: 'http://localhost:5173',
+      JWT_SECRET: 'test-only-jwt-secret-with-at-least-32-chars',
     });
 
     expect(parsed.PORT).toBe(4000);
     expect(parsed.BARBERSHOP_TIMEZONE).toBe('America/Sao_Paulo');
+    expect(parsed.JWT_EXPIRES_IN_SECONDS).toBe(86400);
   });
 
-  it('deve lançar erro descritivo quando DATABASE_URL estiver ausente ou fuso horário for inválido', () => {
+  it('deve lançar erro descritivo quando DATABASE_URL estiver ausente, JWT_SECRET for curto ou fuso horário for inválido', () => {
     expect(() =>
       parseEnv({
         PORT: '3333',
         BARBERSHOP_TIMEZONE: 'Fuso/Inexistente',
       }),
     ).toThrow(/Falha na validação das variáveis de ambiente/);
+
+    expect(() =>
+      parseEnv({
+        DATABASE_URL: 'file:./dev.db',
+        JWT_SECRET: 'segredo-curto',
+      }),
+    ).toThrow(/JWT_SECRET/);
   });
 });

@@ -1,4 +1,6 @@
 import { PrismaClient } from '@prisma/client';
+import type { UserRole } from '../src/shared/security/jwt-token.js';
+import { hashPassword } from '../src/shared/security/password-hasher.js';
 
 const prisma = new PrismaClient();
 
@@ -20,6 +22,15 @@ interface InitialServiceSeed {
   durationMinutes: number;
   priceInCents: number;
   description: string;
+  isActive: boolean;
+}
+
+interface InitialUserSeed {
+  name: string;
+  email: string;
+  phone: string;
+  plainPassword: string;
+  role: UserRole;
   isActive: boolean;
 }
 
@@ -65,6 +76,33 @@ const INITIAL_SERVICES: readonly InitialServiceSeed[] = [
   },
 ];
 
+const INITIAL_USERS: readonly InitialUserSeed[] = [
+  {
+    name: 'Administrador B7Web',
+    email: 'admin@barbeariab7.local',
+    phone: '11999990001',
+    plainPassword: 'Admin@123',
+    role: 'ADMIN',
+    isActive: true,
+  },
+  {
+    name: 'Funcionário B7Web',
+    email: 'funcionario@barbeariab7.local',
+    phone: '11999990002',
+    plainPassword: 'Func@123',
+    role: 'EMPLOYEE',
+    isActive: true,
+  },
+  {
+    name: 'Cliente B7Web',
+    email: 'cliente@barbeariab7.local',
+    phone: '11999990003',
+    plainPassword: 'Cliente@123',
+    role: 'CUSTOMER',
+    isActive: true,
+  },
+];
+
 async function seedBusinessHours(): Promise<void> {
   for (const dayConfig of INITIAL_BUSINESS_HOURS) {
     await prisma.businessHours.upsert({
@@ -105,11 +143,37 @@ async function seedServices(): Promise<void> {
   }
 }
 
+async function seedUsers(): Promise<void> {
+  for (const user of INITIAL_USERS) {
+    const passwordHash = await hashPassword(user.plainPassword);
+
+    await prisma.user.upsert({
+      where: { email: user.email },
+      update: {
+        name: user.name,
+        phone: user.phone,
+        passwordHash,
+        role: user.role,
+        isActive: user.isActive,
+      },
+      create: {
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        passwordHash,
+        role: user.role,
+        isActive: user.isActive,
+      },
+    });
+  }
+}
+
 async function main(): Promise<void> {
   await seedBusinessHours();
   await seedServices();
+  await seedUsers();
   console.info(
-    `[seed] Concluído com sucesso: ${INITIAL_BUSINESS_HOURS.length} dias de expediente e ${INITIAL_SERVICES.length} serviços configurados.`,
+    `[seed] Concluído com sucesso: ${INITIAL_BUSINESS_HOURS.length} dias de expediente, ${INITIAL_SERVICES.length} serviços e ${INITIAL_USERS.length} contas locais configurados.`,
   );
 }
 

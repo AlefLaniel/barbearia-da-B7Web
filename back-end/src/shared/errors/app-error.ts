@@ -2,6 +2,8 @@ export const HTTP_STATUS = {
   OK: 200,
   CREATED: 201,
   BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
   UNPROCESSABLE_ENTITY: 422,
@@ -30,6 +32,14 @@ export class AppError extends Error {
 
   public static badRequest(code: string, message: string): AppError {
     return new AppError({ code, message, statusCode: HTTP_STATUS.BAD_REQUEST });
+  }
+
+  public static unauthorized(code: string, message: string): AppError {
+    return new AppError({ code, message, statusCode: HTTP_STATUS.UNAUTHORIZED });
+  }
+
+  public static forbidden(code: string, message: string): AppError {
+    return new AppError({ code, message, statusCode: HTTP_STATUS.FORBIDDEN });
   }
 
   public static notFound(code: string, message: string): AppError {

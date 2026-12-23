@@ -8,6 +8,8 @@ const DEFAULT_PORT = 3333;
 const MAX_TCP_PORT = 65535;
 const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
 const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
+const MIN_JWT_SECRET_LENGTH = 32;
+const DEFAULT_JWT_EXPIRES_IN_SECONDS = 86400;
 
 function isValidIanaTimeZone(timeZone: string): boolean {
   try {
@@ -44,6 +46,20 @@ export const envSchema = z.object({
     .trim()
     .min(1, 'CORS_ORIGIN não pode ser vazio.')
     .default(DEFAULT_CORS_ORIGIN),
+  JWT_SECRET: z
+    .string({ required_error: 'JWT_SECRET é obrigatória.' })
+    .trim()
+    .min(
+      MIN_JWT_SECRET_LENGTH,
+      `JWT_SECRET deve ter pelo menos ${MIN_JWT_SECRET_LENGTH} caracteres.`,
+    ),
+  JWT_EXPIRES_IN_SECONDS: z.coerce
+    .number({
+      invalid_type_error: 'JWT_EXPIRES_IN_SECONDS deve ser um número válido.',
+    })
+    .int('JWT_EXPIRES_IN_SECONDS deve ser um número inteiro.')
+    .positive('JWT_EXPIRES_IN_SECONDS deve ser maior que zero.')
+    .default(DEFAULT_JWT_EXPIRES_IN_SECONDS),
 });
 
 export type Env = z.infer<typeof envSchema>;

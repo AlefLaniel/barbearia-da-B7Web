@@ -15,6 +15,10 @@ import { AppointmentsController } from '../../modules/appointments/appointments.
 import { PrismaAppointmentsRepository } from '../../modules/appointments/appointments.repository.js';
 import { registerAppointmentsRoutes } from '../../modules/appointments/appointments.routes.js';
 import { AppointmentsService } from '../../modules/appointments/appointments.service.js';
+import { AuthController } from '../../modules/auth/auth.controller.js';
+import { PrismaAuthRepository } from '../../modules/auth/auth.repository.js';
+import { registerAuthRoutes } from '../../modules/auth/auth.routes.js';
+import { AuthService } from '../../modules/auth/auth.service.js';
 import { AvailabilityController } from '../../modules/availability/availability.controller.js';
 import { PrismaAvailabilityRepository } from '../../modules/availability/availability.repository.js';
 import { registerAvailabilityRoutes } from '../../modules/availability/availability.routes.js';
@@ -28,6 +32,7 @@ import { PrismaServicesRepository } from '../../modules/services/services.reposi
 import { registerServicesRoutes } from '../../modules/services/services.routes.js';
 import { ServicesService } from '../../modules/services/services.service.js';
 import { prisma as defaultPrismaClient } from '../database/prisma-client.js';
+import { configureAuthGuard } from './auth-guard.js';
 import { errorHandler, notFoundHandler } from './error-handler.js';
 
 export interface BuildAppOptions {
@@ -36,6 +41,8 @@ export interface BuildAppOptions {
   prismaClient?: PrismaClient;
   timeZone?: string;
   nowProvider?: () => Date;
+  jwtSecret?: string;
+  jwtExpiresInSeconds?: number;
 }
 
 function resolveCorsOrigin(rawOrigin: string): boolean | string[] {
@@ -90,10 +97,26 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           description: 'Servidor local de desenvolvimento',
         },
       ],
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+            description:
+              'Autenticação via token JWT HS256 no cabeçalho Authorization: Bearer <token>',
+          },
+        },
+      },
       tags: [
         {
           name: 'Health',
           description: 'Monitoramento e disponibilidade do serviço HTTP',
+        },
+        {
+          name: 'Auth',
+          description:
+            'Auto-cadastro de clientes, login com JWT e consulta do perfil autenticado',
         },
         {
           name: 'Services',
@@ -150,6 +173,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   );
 
   const prismaClient = options.prismaClient ?? defaultPrismaClient;
+
+  configureAuthGuard(app, {
+    prismaClient,
+    jwtSecret: options.jwtSecret,
+    nowProvider: options.nowProvider,
+  });
+
+  const authRepository = new PrismaAuthRepository(prismaClient);
+  const authService = new AuthService(authRepository, {
+    jwtSecret: options.jwtSecret,
+    jwtExpiresInSeconds: options.jwtExpiresInSeconds,
+    nowProvider: options.nowProvider,
+  });
+  const authController = new AuthController(authService);
+  registerAuthRoutes(app, authController);
 
   const servicesRepository = new PrismaServicesRepository(prismaClient);
   const servicesService = new ServicesService(servicesRepository);

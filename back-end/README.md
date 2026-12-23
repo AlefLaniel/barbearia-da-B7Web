@@ -48,6 +48,8 @@ Crie o arquivo `back-end/.env` a partir de `back-end/.env.example`:
 | `DATABASE_URL` | **Sim** | `"file:./dev.db"` | Caminho do arquivo SQLite local (relativo ao diretório `prisma/`). |
 | `BARBERSHOP_TIMEZONE` | Não | `"America/Sao_Paulo"` | Fuso horário IANA oficial da barbearia para validação de expediente, virada do dia e cálculo de slots. |
 | `CORS_ORIGIN` | Não | `"http://localhost:5173"` | Origens permitidas no CORS (`*` ou lista de URLs separadas por vírgula). |
+| `JWT_SECRET` | **Sim** | — | Segredo HMAC SHA-256 para assinatura e validação de tokens JWT (mínimo de 32 caracteres; substitua em produção). |
+| `JWT_EXPIRES_IN_SECONDS` | Não | `86400` | Tempo de validade do token JWT em segundos (`86400` = 24 horas). |
 | `NODE_ENV` | Não | `"development"` | Ambiente de execução (`development`, `test` ou `production`). |
 
 ---
@@ -80,7 +82,15 @@ Crie o arquivo `back-end/.env` a partir de `back-end/.env.example`:
    npm run prisma:seed
    ```
 
-   > O seed configura automaticamente o expediente padrão (**Segunda a Sábado das `09:00` às `19:00`**, **Domingo fechado**, grade de `30` minutos) e cadastra 4 serviços iniciais (`Corte Masculino`, `Barba Completa`, `Combo Corte + Barba` e `Acabamento e Sobrancelha`).
+   > O seed configura automaticamente o expediente padrão (**Segunda a Sábado das `09:00` às `19:00`**, **Domingo fechado**, grade de `30` minutos), cadastra 4 serviços iniciais (`Corte Masculino`, `Barba Completa`, `Combo Corte + Barba` e `Acabamento e Sobrancelha`) e cria de forma idempotente 3 contas locais de desenvolvimento:
+   >
+   > | Perfil (`role`) | E-mail | Senha Local (Seed) | Telefone |
+   > | :--- | :--- | :--- | :--- |
+   > | `ADMIN` | `admin@barbeariab7.local` | `Admin@123` | `11999990001` |
+   > | `EMPLOYEE` | `funcionario@barbeariab7.local` | `Func@123` | `11999990002` |
+   > | `CUSTOMER` | `cliente@barbeariab7.local` | `Cliente@123` | `11999990003` |
+   >
+   > *Nota de segurança:* As credenciais acima são exclusivamente fictícias para desenvolvimento e testes locais. Em produção, defina `JWT_SECRET` e credenciais administrativas seguras via variáveis de ambiente.
 
 4. **Inicie o servidor em modo de desenvolvimento (hot-reload):**
 
@@ -140,8 +150,10 @@ Todas as respostas de erro utilizam um envelope JSON consistente:
 
 Principais códigos de erro:
 - `400 Bad Request`: `VALIDATION_ERROR`, `BAD_REQUEST`
+- `401 Unauthorized`: `UNAUTHORIZED`, `INVALID_CREDENTIALS`
+- `403 Forbidden`: `FORBIDDEN`, `USER_INACTIVE`
 - `404 Not Found`: `SERVICE_NOT_FOUND`, `APPOINTMENT_NOT_FOUND`, `ROUTE_NOT_FOUND`
-- `409 Conflict`: `APPOINTMENT_CONFLICT`, `APPOINTMENT_ALREADY_CANCELLED`
+- `409 Conflict`: `EMAIL_ALREADY_EXISTS`, `APPOINTMENT_CONFLICT`, `APPOINTMENT_ALREADY_CANCELLED`
 - `422 Unprocessable Entity`: `SERVICE_INACTIVE`, `APPOINTMENT_IN_PAST`, `OUTSIDE_BUSINESS_HOURS`
 - `500 Internal Server Error`: `INTERNAL_SERVER_ERROR`
 
@@ -281,6 +293,9 @@ curl -X POST "http://localhost:3333/api/appointments/cancel" \
 
 Além dos endpoints públicos principais, a API expõe as rotas operacionais documentadas em `/docs`:
 
+- `POST /api/auth/register` — Auto-cadastro público de conta de cliente (`role = "CUSTOMER"`), retornando `{ token, user }`.
+- `POST /api/auth/login` — Autenticação com e-mail e senha, retornando `{ token, user }`.
+- `GET /api/auth/me` — Consulta os dados públicos do perfil autenticado (`Authorization: Bearer <token>`).
 - `POST /api/services` — Cadastra um novo serviço.
 - `PATCH /api/services/:id` — Atualiza parcialmente nome, duração, preço ou descrição de um serviço.
 - `PATCH /api/services/:id/deactivate` — Desativa logicamente um serviço (`isActive = false`).

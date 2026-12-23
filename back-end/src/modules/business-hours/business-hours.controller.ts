@@ -35,7 +35,7 @@ export class BusinessHoursController {
   };
 
   public update = async (
-    request: FastifyRequest<{ Body: UpdateBusinessHoursInput }>,
+    request: { body: UpdateBusinessHoursInput },
     reply: FastifyReply,
   ): Promise<BusinessHoursResponseDto[]> => {
     const updatedRecords = await this.businessHoursService.updateBusinessHours(

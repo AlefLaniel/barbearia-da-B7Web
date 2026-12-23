@@ -4,14 +4,16 @@ import { zonedDateTimeToUtc } from '../../shared/date/time-slot.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import type { BusinessHoursRecord } from '../business-hours/business-hours.types.js';
 import type { ServiceRecord } from '../services/services.types.js';
-import { AppointmentsService } from './appointments.service.js';
+import { AppointmentsService, isAppointmentOwnedByUser } from './appointments.service.js';
 import {
   APPOINTMENT_STATUS,
+  type AppointmentActor,
   type AppointmentRecord,
   type AppointmentsRepository,
   type AppointmentTransactionContext,
   type CreateAppointmentData,
   type FindFutureScheduledAppointmentsParams,
+  type FindOwnedAppointmentsParams,
 } from './appointments.types.js';
 
 const SAO_PAULO_TZ = 'America/Sao_Paulo';
@@ -53,6 +55,7 @@ class InMemoryAppointmentsRepository implements AppointmentsRepository {
         const record: AppointmentRecord = {
           id: randomUUID(),
           serviceId: data.serviceId,
+          customerId: data.customerId,
           customerName: data.customerName,
           customerPhone: data.customerPhone,
           customerEmail: data.customerEmail,
@@ -99,6 +102,37 @@ class InMemoryAppointmentsRepository implements AppointmentsRepository {
       .sort((first, second) => first.startAt.getTime() - second.startAt.getTime());
   }
 
+  public async findOwnedByUser(
+    params: FindOwnedAppointmentsParams,
+  ): Promise<AppointmentRecord[]> {
+    return this.appointments
+      .filter((item) => {
+        const matchesOwnership =
+          item.customerId === params.userId ||
+          (item.customerId === null &&
+            params.userPhone.length > 0 &&
+            item.customerPhone === params.userPhone);
+
+        if (!matchesOwnership) {
+          return false;
+        }
+
+        if (params.includeHistory) {
+          return true;
+        }
+
+        return (
+          item.status === APPOINTMENT_STATUS.SCHEDULED &&
+          item.startAt.getTime() >= params.now.getTime()
+        );
+      })
+      .sort((first, second) =>
+        params.includeHistory
+          ? second.startAt.getTime() - first.startAt.getTime()
+          : first.startAt.getTime() - second.startAt.getTime(),
+      );
+  }
+
   public async findById(id: string): Promise<AppointmentRecord | null> {
     return this.appointments.find((item) => item.id === id) ?? null;
   }
@@ -139,6 +173,10 @@ describe('AppointmentsService (Unit)', () => {
   let service: AppointmentsService;
   let currentNow: Date;
   let haircutService: ServiceRecord;
+  let customerActor: AppointmentActor;
+  let otherCustomerActor: AppointmentActor;
+  let employeeActor: AppointmentActor;
+  let adminActor: AppointmentActor;
 
   beforeEach(() => {
     repository = new InMemoryAppointmentsRepository();
@@ -148,6 +186,27 @@ describe('AppointmentsService (Unit)', () => {
       timeZone: SAO_PAULO_TZ,
       nowProvider: () => currentNow,
     });
+
+    customerActor = {
+      id: randomUUID(),
+      role: 'CUSTOMER',
+      phone: '11998887766',
+    };
+    otherCustomerActor = {
+      id: randomUUID(),
+      role: 'CUSTOMER',
+      phone: '11911112222',
+    };
+    employeeActor = {
+      id: randomUUID(),
+      role: 'EMPLOYEE',
+      phone: '11999990002',
+    };
+    adminActor = {
+      id: randomUUID(),
+      role: 'ADMIN',
+      phone: '11999990001',
+    };
 
     haircutService = {
       id: randomUUID(),
@@ -174,39 +233,71 @@ describe('AppointmentsService (Unit)', () => {
     }
   });
 
-  it('deve criar agendamento em transação calculando endAt e normalizando telefone e e-mail', async () => {
-    const created = await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T14:00:00-03:00',
-      customerName: '  João da Silva  ',
-      customerPhone: '(11) 99888-7766',
-      customerEmail: '  JOAO@Email.com ',
-    });
+  it('deve criar agendamento vinculando customerId = actor.id para CUSTOMER e customerId = null para EMPLOYEE/ADMIN', async () => {
+    const createdByCustomer = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T14:00:00-03:00',
+        customerName: '  João da Silva  ',
+        customerPhone: '(11) 99888-7766',
+        customerEmail: '  JOAO@Email.com ',
+      },
+      customerActor,
+    );
 
     expect(repository.transactionCount).toBe(1);
-    expect(created.status).toBe('SCHEDULED');
-    expect(created.customerName).toBe('João da Silva');
-    expect(created.customerPhone).toBe('11998887766');
-    expect(created.customerEmail).toBe('joao@email.com');
-    expect(created.startAt.toISOString()).toBe('2026-12-21T17:00:00.000Z');
-    expect(created.endAt.toISOString()).toBe('2026-12-21T17:45:00.000Z');
-    expect(created.service.durationMinutes).toBe(45);
+    expect(createdByCustomer.customerId).toBe(customerActor.id);
+    expect(createdByCustomer.status).toBe('SCHEDULED');
+    expect(createdByCustomer.customerName).toBe('João da Silva');
+    expect(createdByCustomer.customerPhone).toBe('11998887766');
+    expect(createdByCustomer.customerEmail).toBe('joao@email.com');
+    expect(createdByCustomer.startAt.toISOString()).toBe('2026-12-21T17:00:00.000Z');
+    expect(createdByCustomer.endAt.toISOString()).toBe('2026-12-21T17:45:00.000Z');
+    expect(createdByCustomer.service.durationMinutes).toBe(45);
+
+    const createdByEmployee = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T15:00:00-03:00',
+        customerName: 'Cliente Balcão',
+        customerPhone: '(11) 97777-1111',
+      },
+      employeeActor,
+    );
+    expect(createdByEmployee.customerId).toBeNull();
+
+    const createdByAdmin = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T16:00:00-03:00',
+        customerName: 'Cliente Admin Recepção',
+        customerPhone: '(11) 97777-2222',
+      },
+      adminActor,
+    );
+    expect(createdByAdmin.customerId).toBeNull();
   });
 
   it('deve permitir agendamentos contíguos sem conflito ([14:00, 14:45) e [14:45, 15:30))', async () => {
-    await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T14:00:00-03:00',
-      customerName: 'Cliente 1',
-      customerPhone: '11999990001',
-    });
+    await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T14:00:00-03:00',
+        customerName: 'Cliente 1',
+        customerPhone: '11999990001',
+      },
+      employeeActor,
+    );
 
-    const second = await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T14:45:00-03:00',
-      customerName: 'Cliente 2',
-      customerPhone: '11999990002',
-    });
+    const second = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T14:45:00-03:00',
+        customerName: 'Cliente 2',
+        customerPhone: '11999990002',
+      },
+      employeeActor,
+    );
 
     expect(second.startAt).toEqual(atSaoPaulo('2026-12-21', '14:45'));
     expect(second.endAt).toEqual(atSaoPaulo('2026-12-21', '15:30'));
@@ -214,12 +305,15 @@ describe('AppointmentsService (Unit)', () => {
 
   it('deve rejeitar com 404 SERVICE_NOT_FOUND e 422 SERVICE_INACTIVE quando aplicável', async () => {
     await expect(
-      service.createAppointment({
-        serviceId: randomUUID(),
-        startAt: '2026-12-21T10:00:00-03:00',
-        customerName: 'Carlos',
-        customerPhone: '11999991111',
-      }),
+      service.createAppointment(
+        {
+          serviceId: randomUUID(),
+          startAt: '2026-12-21T10:00:00-03:00',
+          customerName: 'Carlos',
+          customerPhone: '11999991111',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 404,
       code: 'SERVICE_NOT_FOUND',
@@ -233,12 +327,15 @@ describe('AppointmentsService (Unit)', () => {
     repository.services.set(inactiveService.id, inactiveService);
 
     await expect(
-      service.createAppointment({
-        serviceId: inactiveService.id,
-        startAt: '2026-12-21T10:00:00-03:00',
-        customerName: 'Carlos',
-        customerPhone: '11999991111',
-      }),
+      service.createAppointment(
+        {
+          serviceId: inactiveService.id,
+          startAt: '2026-12-21T10:00:00-03:00',
+          customerName: 'Carlos',
+          customerPhone: '11999991111',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'SERVICE_INACTIVE',
@@ -247,24 +344,30 @@ describe('AppointmentsService (Unit)', () => {
 
   it('deve rejeitar agendamento no passado ou no instante exato de agora com 422 APPOINTMENT_IN_PAST', async () => {
     await expect(
-      service.createAppointment({
-        serviceId: haircutService.id,
-        startAt: '2026-12-18T14:30:00-03:00',
-        customerName: 'Pedro',
-        customerPhone: '11999992222',
-      }),
+      service.createAppointment(
+        {
+          serviceId: haircutService.id,
+          startAt: '2026-12-18T14:30:00-03:00',
+          customerName: 'Pedro',
+          customerPhone: '11999992222',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'APPOINTMENT_IN_PAST',
     });
 
     await expect(
-      service.createAppointment({
-        serviceId: haircutService.id,
-        startAt: '2026-12-18T15:00:00-03:00',
-        customerName: 'Pedro',
-        customerPhone: '11999992222',
-      }),
+      service.createAppointment(
+        {
+          serviceId: haircutService.id,
+          startAt: '2026-12-18T15:00:00-03:00',
+          customerName: 'Pedro',
+          customerPhone: '11999992222',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'APPOINTMENT_IN_PAST',
@@ -274,12 +377,15 @@ describe('AppointmentsService (Unit)', () => {
   it('deve rejeitar agendamento fora do expediente (dia fechado, antes de abrir ou ultrapassando fechamento) com 422', async () => {
     // Domingo (2026-12-20) é fechado
     await expect(
-      service.createAppointment({
-        serviceId: haircutService.id,
-        startAt: '2026-12-20T10:00:00-03:00',
-        customerName: 'Lucas',
-        customerPhone: '11999993333',
-      }),
+      service.createAppointment(
+        {
+          serviceId: haircutService.id,
+          startAt: '2026-12-20T10:00:00-03:00',
+          customerName: 'Lucas',
+          customerPhone: '11999993333',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'OUTSIDE_BUSINESS_HOURS',
@@ -287,12 +393,15 @@ describe('AppointmentsService (Unit)', () => {
 
     // Segunda antes de abrir (08:30 < 09:00)
     await expect(
-      service.createAppointment({
-        serviceId: haircutService.id,
-        startAt: '2026-12-21T08:30:00-03:00',
-        customerName: 'Lucas',
-        customerPhone: '11999993333',
-      }),
+      service.createAppointment(
+        {
+          serviceId: haircutService.id,
+          startAt: '2026-12-21T08:30:00-03:00',
+          customerName: 'Lucas',
+          customerPhone: '11999993333',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'OUTSIDE_BUSINESS_HOURS',
@@ -300,12 +409,15 @@ describe('AppointmentsService (Unit)', () => {
 
     // Segunda 18:30 + 45 min = 19:15 > 19:00
     await expect(
-      service.createAppointment({
-        serviceId: haircutService.id,
-        startAt: '2026-12-21T18:30:00-03:00',
-        customerName: 'Lucas',
-        customerPhone: '11999993333',
-      }),
+      service.createAppointment(
+        {
+          serviceId: haircutService.id,
+          startAt: '2026-12-21T18:30:00-03:00',
+          customerName: 'Lucas',
+          customerPhone: '11999993333',
+        },
+        customerActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 422,
       code: 'OUTSIDE_BUSINESS_HOURS',
@@ -313,20 +425,26 @@ describe('AppointmentsService (Unit)', () => {
   });
 
   it('deve rejeitar sobreposição de horário com 409 APPOINTMENT_CONFLICT', async () => {
-    await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T14:00:00-03:00', // 14:00 - 14:45
-      customerName: 'Cliente Inicial',
-      customerPhone: '11999994444',
-    });
+    await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T14:00:00-03:00', // 14:00 - 14:45
+        customerName: 'Cliente Inicial',
+        customerPhone: '11999994444',
+      },
+      employeeActor,
+    );
 
     await expect(
-      service.createAppointment({
-        serviceId: haircutService.id,
-        startAt: '2026-12-21T14:30:00-03:00', // 14:30 - 15:15 conflita
-        customerName: 'Cliente Conflitante',
-        customerPhone: '11999995555',
-      }),
+      service.createAppointment(
+        {
+          serviceId: haircutService.id,
+          startAt: '2026-12-21T14:30:00-03:00', // 14:30 - 15:15 conflita
+          customerName: 'Cliente Conflitante',
+          customerPhone: '11999995555',
+        },
+        employeeActor,
+      ),
     ).rejects.toMatchObject({
       statusCode: 409,
       code: 'APPOINTMENT_CONFLICT',
@@ -334,29 +452,38 @@ describe('AppointmentsService (Unit)', () => {
   });
 
   it('deve listar apenas agendamentos futuros SCHEDULED ordenados por startAt ASC e filtrar por date e customer', async () => {
-    const first = await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-22T11:00:00-03:00',
-      customerName: 'Álef Santos',
-      customerPhone: '(21) 98765-4321',
-      customerEmail: 'alef@barbearia.com',
-    });
+    const first = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-22T11:00:00-03:00',
+        customerName: 'Álef Santos',
+        customerPhone: '(21) 98765-4321',
+        customerEmail: 'alef@barbearia.com',
+      },
+      employeeActor,
+    );
 
-    const second = await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T09:30:00-03:00',
-      customerName: 'Bruno Oliveira',
-      customerPhone: '(11) 91234-5678',
-      customerEmail: 'bruno99@email.com',
-    });
+    const second = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T09:30:00-03:00',
+        customerName: 'Bruno Oliveira',
+        customerPhone: '(11) 91234-5678',
+        customerEmail: 'bruno99@email.com',
+      },
+      employeeActor,
+    );
 
-    const toCancel = await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T15:00:00-03:00',
-      customerName: 'Cancelado Silva',
-      customerPhone: '(11) 97777-6666',
-    });
-    await service.cancelAppointmentById(toCancel.id);
+    const toCancel = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T15:00:00-03:00',
+        customerName: 'Cancelado Silva',
+        customerPhone: '(11) 97777-6666',
+      },
+      employeeActor,
+    );
+    await service.cancelAppointmentById(toCancel.id, employeeActor);
 
     // Avança o relógio para depois de nada, mantém ambos futuros
     const allFuture = await service.listFutureAppointments();
@@ -390,65 +517,233 @@ describe('AppointmentsService (Unit)', () => {
     expect(combined.map((item) => item.id)).toEqual([first.id]);
   });
 
-  it('deve cancelar por ID e por lookup (telefone + startAt ou date/time), retornando 404 ou 409 apropriadamente', async () => {
-    const appt1 = await service.createAppointment({
+  it('deve aplicar a regra formal de ownership em listMyAppointments (futuros ASC por padrão e histórico DESC com includeHistory=true)', async () => {
+    // 1. Passado vinculado ao cliente (inserido diretamente no repositório)
+    const pastAppointment: AppointmentRecord = {
+      id: randomUUID(),
       serviceId: haircutService.id,
-      startAt: '2026-12-21T10:00:00-03:00',
-      customerName: 'Mariana Costa',
-      customerPhone: '(11) 95555-4444',
+      customerId: customerActor.id,
+      customerName: 'João Passado',
+      customerPhone: customerActor.phone,
+      customerEmail: null,
+      startAt: atSaoPaulo('2026-12-18', '10:00'),
+      endAt: atSaoPaulo('2026-12-18', '10:45'),
+      status: APPOINTMENT_STATUS.SCHEDULED,
+      createdAt: new Date('2026-12-17T10:00:00.000Z'),
+      cancelledAt: null,
+      service: {
+        id: haircutService.id,
+        name: haircutService.name,
+        durationMinutes: haircutService.durationMinutes,
+        priceInCents: haircutService.priceInCents,
+      },
+    };
+    repository.appointments.push(pastAppointment);
+
+    // 2. Futuro criado na recepção (customerId = null) com o telefone do cliente -> pertence ao cliente!
+    const receptionForCustomer = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-22T16:00:00-03:00',
+        customerName: 'João via Recepção',
+        customerPhone: '(11) 99888-7766',
+      },
+      employeeActor,
+    );
+
+    // 3. Futuro criado pelo próprio cliente (mesmo informando telefone alternativo, customerId = customerActor.id)
+    const directByCustomer = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T10:00:00-03:00',
+        customerName: 'João Direto',
+        customerPhone: '(11) 95555-0000',
+      },
+      customerActor,
+    );
+
+    // 4. Futuro cancelado do próprio cliente
+    const cancelledByCustomer = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T13:00:00-03:00',
+        customerName: 'João Cancelado',
+        customerPhone: '(11) 99888-7766',
+      },
+      customerActor,
+    );
+    await service.cancelAppointmentById(cancelledByCustomer.id, customerActor);
+
+    // 5. Futuro criado por OUTRO cliente, mesmo que tenha digitado o telefone de customerActor -> NÃO pertence a customerActor!
+    const otherCustomerWithSamePhone = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T15:00:00-03:00',
+        customerName: 'Outro Cliente',
+        customerPhone: '(11) 99888-7766',
+      },
+      otherCustomerActor,
+    );
+    expect(
+      isAppointmentOwnedByUser(otherCustomerWithSamePhone, customerActor),
+    ).toBe(false);
+
+    const activeMine = await service.listMyAppointments(customerActor);
+    expect(activeMine.map((item) => item.id)).toEqual([
+      directByCustomer.id,
+      receptionForCustomer.id,
+    ]);
+
+    const historyMine = await service.listMyAppointments(customerActor, {
+      includeHistory: true,
+    });
+    expect(historyMine.map((item) => item.id)).toEqual([
+      receptionForCustomer.id,
+      cancelledByCustomer.id,
+      directByCustomer.id,
+      pastAppointment.id,
+    ]);
+  });
+
+  it('deve cancelar por ID e por lookup para o próprio cliente ou equipe, e bloquear IDOR (403 FORBIDDEN) quando CUSTOMER tentar cancelar agendamento alheio', async () => {
+    const ownAppt = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T10:00:00-03:00',
+        customerName: 'Mariana Costa',
+        customerPhone: '(11) 99888-7766',
+      },
+      customerActor,
+    );
+
+    // Outro CUSTOMER tentando cancelar por ID -> 403 FORBIDDEN
+    await expect(
+      service.cancelAppointmentById(ownAppt.id, otherCustomerActor),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN',
     });
 
+    // Outro CUSTOMER tentando cancelar por lookup (telefone + data/hora) -> 403 FORBIDDEN
+    await expect(
+      service.cancelAppointmentByLookup(
+        {
+          customerPhone: '(11) 99888-7766',
+          date: '2026-12-21',
+          time: '10:00',
+        },
+        otherCustomerActor,
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN',
+    });
+
+    // Próprio cliente cancela por ID -> 200
     currentNow = atSaoPaulo('2026-12-18', '16:00');
-    const cancelledById = await service.cancelAppointmentById(appt1.id);
+    const cancelledById = await service.cancelAppointmentById(
+      ownAppt.id,
+      customerActor,
+    );
     expect(cancelledById.status).toBe('CANCELLED');
     expect(cancelledById.cancelledAt).toEqual(currentNow);
 
-    // Repetir cancelamento por ID -> 409
-    await expect(service.cancelAppointmentById(appt1.id)).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'APPOINTMENT_ALREADY_CANCELLED',
-    });
-
-    // ID inexistente -> 404
-    await expect(service.cancelAppointmentById(randomUUID())).rejects.toMatchObject({
-      statusCode: 404,
-      code: 'APPOINTMENT_NOT_FOUND',
-    });
-
-    // Reagendar no mesmo horário que foi cancelado pelo mesmo cliente e cancelar via date + time
-    const apptRebooked = await service.createAppointment({
-      serviceId: haircutService.id,
-      startAt: '2026-12-21T10:00:00-03:00',
-      customerName: 'Mariana Costa',
-      customerPhone: '11955554444',
-    });
-
-    const cancelledByDateTime = await service.cancelAppointmentByLookup({
-      customerPhone: '(11) 95555-4444',
-      date: '2026-12-21',
-      time: '10:00',
-    });
-    expect(cancelledByDateTime.id).toBe(apptRebooked.id);
-    expect(cancelledByDateTime.status).toBe('CANCELLED');
-
-    // Tentar cancelar novamente por lookup quando só restam cancelados -> 409
+    // Repetir cancelamento pelo próprio cliente -> 409; por outro cliente -> continua 403 sem vazar estado
     await expect(
-      service.cancelAppointmentByLookup({
-        customerPhone: '11955554444',
-        startAt: '2026-12-21T10:00:00-03:00',
-      }),
+      service.cancelAppointmentById(ownAppt.id, customerActor),
     ).rejects.toMatchObject({
       statusCode: 409,
       code: 'APPOINTMENT_ALREADY_CANCELLED',
     });
+    await expect(
+      service.cancelAppointmentById(ownAppt.id, otherCustomerActor),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN',
+    });
+
+    // ID inexistente -> 404
+    await expect(
+      service.cancelAppointmentById(randomUUID(), customerActor),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      code: 'APPOINTMENT_NOT_FOUND',
+    });
+
+    // Agendamento criado pela recepção (customerId = null) com o telefone do cliente -> próprio cliente pode cancelar via lookup
+    const apptReception = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T10:00:00-03:00',
+        customerName: 'Mariana Recepção',
+        customerPhone: '11998887766',
+      },
+      employeeActor,
+    );
+
+    const cancelledByDateTime = await service.cancelAppointmentByLookup(
+      {
+        customerPhone: '(11) 99888-7766',
+        date: '2026-12-21',
+        time: '10:00',
+      },
+      customerActor,
+    );
+    expect(cancelledByDateTime.id).toBe(apptReception.id);
+    expect(cancelledByDateTime.status).toBe('CANCELLED');
+
+    // Tentar cancelar novamente por lookup quando só restam cancelados -> 409 para o dono, 403 para terceiro
+    await expect(
+      service.cancelAppointmentByLookup(
+        {
+          customerPhone: '11998887766',
+          startAt: '2026-12-21T10:00:00-03:00',
+        },
+        customerActor,
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'APPOINTMENT_ALREADY_CANCELLED',
+    });
+    await expect(
+      service.cancelAppointmentByLookup(
+        {
+          customerPhone: '11998887766',
+          startAt: '2026-12-21T10:00:00-03:00',
+        },
+        otherCustomerActor,
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN',
+    });
+
+    // EMPLOYEE e ADMIN podem cancelar agendamento de qualquer cliente
+    const thirdPartyAppt = await service.createAppointment(
+      {
+        serviceId: haircutService.id,
+        startAt: '2026-12-21T11:30:00-03:00',
+        customerName: 'Outro Cliente',
+        customerPhone: '11911112222',
+      },
+      otherCustomerActor,
+    );
+    const cancelledByAdmin = await service.cancelAppointmentById(
+      thirdPartyAppt.id,
+      adminActor,
+    );
+    expect(cancelledByAdmin.status).toBe('CANCELLED');
 
     // Lookup inexistente -> 404
     await expect(
-      service.cancelAppointmentByLookup({
-        customerPhone: '11955554444',
-        date: '2026-12-21',
-        time: '16:00',
-      }),
+      service.cancelAppointmentByLookup(
+        {
+          customerPhone: '11998887766',
+          date: '2026-12-21',
+          time: '16:00',
+        },
+        customerActor,
+      ),
     ).rejects.toThrowError(AppError);
   });
 });

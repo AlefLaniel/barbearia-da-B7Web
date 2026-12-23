@@ -1,7 +1,9 @@
-import type { FastifyReply, FastifyRequest } from 'fastify';
-import { HTTP_STATUS } from '../../shared/errors/app-error.js';
+import type { FastifyReply } from 'fastify';
+import type { AuthenticatedUser } from '../../infra/http/auth-guard.js';
+import { AppError, HTTP_STATUS } from '../../shared/errors/app-error.js';
 import type { AppointmentsService } from './appointments.service.js';
 import type {
+  AppointmentActor,
   AppointmentRecord,
   AppointmentResponseDto,
   CancelAppointmentByLookupInput,
@@ -15,6 +17,7 @@ function toAppointmentResponseDto(
   return {
     id: appointment.id,
     serviceId: appointment.serviceId,
+    customerId: appointment.customerId,
     customerName: appointment.customerName,
     customerPhone: appointment.customerPhone,
     customerEmail: appointment.customerEmail,
@@ -32,21 +35,64 @@ function toAppointmentResponseDto(
   };
 }
 
+function requireAuthenticatedActor(request: {
+  authUser?: AuthenticatedUser;
+}): AppointmentActor {
+  if (!request.authUser) {
+    throw AppError.unauthorized(
+      'UNAUTHORIZED',
+      'Autenticação obrigatória para acessar agendamentos.',
+    );
+  }
+
+  return {
+    id: request.authUser.id,
+    role: request.authUser.role,
+    phone: request.authUser.phone,
+  };
+}
+
 export class AppointmentsController {
   constructor(private readonly appointmentsService: AppointmentsService) {}
 
   public create = async (
-    request: FastifyRequest<{ Body: CreateAppointmentInput }>,
+    request: {
+      body: CreateAppointmentInput;
+      authUser?: AuthenticatedUser;
+    },
     reply: FastifyReply,
   ): Promise<AppointmentResponseDto> => {
-    const created = await this.appointmentsService.createAppointment(request.body);
+    const actor = requireAuthenticatedActor(request);
+    const created = await this.appointmentsService.createAppointment(
+      request.body,
+      actor,
+    );
 
     reply.status(HTTP_STATUS.CREATED);
     return toAppointmentResponseDto(created);
   };
 
+  public listMine = async (
+    request: {
+      query: { includeHistory: boolean };
+      authUser?: AuthenticatedUser;
+    },
+    reply: FastifyReply,
+  ): Promise<AppointmentResponseDto[]> => {
+    const actor = requireAuthenticatedActor(request);
+    const appointments = await this.appointmentsService.listMyAppointments(
+      actor,
+      {
+        includeHistory: request.query.includeHistory,
+      },
+    );
+
+    reply.status(HTTP_STATUS.OK);
+    return appointments.map(toAppointmentResponseDto);
+  };
+
   public listFuture = async (
-    request: FastifyRequest<{ Querystring: ListAppointmentsQueryInput }>,
+    request: { query: ListAppointmentsQueryInput },
     reply: FastifyReply,
   ): Promise<AppointmentResponseDto[]> => {
     const appointments = await this.appointmentsService.listFutureAppointments({
@@ -59,11 +105,16 @@ export class AppointmentsController {
   };
 
   public cancelById = async (
-    request: FastifyRequest<{ Params: { id: string } }>,
+    request: {
+      params: { id: string };
+      authUser?: AuthenticatedUser;
+    },
     reply: FastifyReply,
   ): Promise<AppointmentResponseDto> => {
+    const actor = requireAuthenticatedActor(request);
     const cancelled = await this.appointmentsService.cancelAppointmentById(
       request.params.id,
+      actor,
     );
 
     reply.status(HTTP_STATUS.OK);
@@ -71,11 +122,16 @@ export class AppointmentsController {
   };
 
   public cancelByLookup = async (
-    request: FastifyRequest<{ Body: CancelAppointmentByLookupInput }>,
+    request: {
+      body: CancelAppointmentByLookupInput;
+      authUser?: AuthenticatedUser;
+    },
     reply: FastifyReply,
   ): Promise<AppointmentResponseDto> => {
+    const actor = requireAuthenticatedActor(request);
     const cancelled = await this.appointmentsService.cancelAppointmentByLookup(
       request.body,
+      actor,
     );
 
     reply.status(HTTP_STATUS.OK);

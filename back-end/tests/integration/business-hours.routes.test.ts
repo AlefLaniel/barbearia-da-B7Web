@@ -6,6 +6,10 @@ import type {
   BusinessHoursResponseDto,
 } from '../../src/modules/business-hours/business-hours.types.js';
 import {
+  createAuthenticatedTestUser,
+  type AuthenticatedTestUser,
+} from '../support/auth-test-helper.js';
+import {
   createIsolatedSqliteTestDatabase,
   type IsolatedSqliteTestDatabase,
 } from '../support/sqlite-test-db.js';
@@ -23,12 +27,23 @@ function createStandardWeekSchedule(): BusinessHoursDayInput[] {
 describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hours)', () => {
   let testDb: IsolatedSqliteTestDatabase;
   let app: FastifyInstance;
+  let admin: AuthenticatedTestUser;
+  let employee: AuthenticatedTestUser;
+  let customer: AuthenticatedTestUser;
 
   beforeEach(async () => {
     testDb = await createIsolatedSqliteTestDatabase();
     app = await buildApp({
       logger: false,
       prismaClient: testDb.prisma,
+    });
+
+    admin = await createAuthenticatedTestUser(testDb.prisma, { role: 'ADMIN' });
+    employee = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'EMPLOYEE',
+    });
+    customer = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'CUSTOMER',
     });
   });
 
@@ -37,7 +52,45 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     await testDb.cleanup();
   });
 
-  it('PUT e GET /api/business-hours devem persistir e retornar os 7 dias ordenados de 0 a 6', async () => {
+  it('deve restringir GET e PUT /api/business-hours a ADMIN (401 sem token, 403 para CUSTOMER e EMPLOYEE)', async () => {
+    const validPayload = { days: createStandardWeekSchedule() };
+
+    for (const method of ['GET', 'PUT'] as const) {
+      const noTokenRes = await app.inject({
+        method,
+        url: '/api/business-hours',
+        payload: method === 'PUT' ? validPayload : undefined,
+      });
+      expect(noTokenRes.statusCode).toBe(401);
+      expect(noTokenRes.json()).toMatchObject({
+        error: { code: 'UNAUTHORIZED' },
+      });
+
+      const customerRes = await app.inject({
+        method,
+        url: '/api/business-hours',
+        headers: customer.authHeader,
+        payload: method === 'PUT' ? validPayload : undefined,
+      });
+      expect(customerRes.statusCode).toBe(403);
+      expect(customerRes.json()).toMatchObject({
+        error: { code: 'FORBIDDEN' },
+      });
+
+      const employeeRes = await app.inject({
+        method,
+        url: '/api/business-hours',
+        headers: employee.authHeader,
+        payload: method === 'PUT' ? validPayload : undefined,
+      });
+      expect(employeeRes.statusCode).toBe(403);
+      expect(employeeRes.json()).toMatchObject({
+        error: { code: 'FORBIDDEN' },
+      });
+    }
+  });
+
+  it('PUT e GET /api/business-hours devem persistir e retornar os 7 dias ordenados de 0 a 6 para ADMIN', async () => {
     const unorderedSchedule = createStandardWeekSchedule().reverse();
     unorderedSchedule[0] = {
       dayOfWeek: 6,
@@ -50,6 +103,7 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const putResponse = await app.inject({
       method: 'PUT',
       url: '/api/business-hours',
+      headers: admin.authHeader,
       payload: { days: unorderedSchedule },
     });
 
@@ -65,6 +119,7 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const getResponse = await app.inject({
       method: 'GET',
       url: '/api/business-hours',
+      headers: admin.authHeader,
     });
 
     expect(getResponse.statusCode).toBe(200);
@@ -88,6 +143,7 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const response = await app.inject({
       method: 'PUT',
       url: '/api/business-hours',
+      headers: admin.authHeader,
       payload: { days: invalidSchedule },
     });
 
@@ -112,6 +168,7 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const badTimeResponse = await app.inject({
       method: 'PUT',
       url: '/api/business-hours',
+      headers: admin.authHeader,
       payload: { days: badTimeFormat },
     });
 
@@ -134,6 +191,7 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const badIntervalResponse = await app.inject({
       method: 'PUT',
       url: '/api/business-hours',
+      headers: admin.authHeader,
       payload: { days: badInterval },
     });
 
@@ -151,6 +209,7 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const missingResponse = await app.inject({
       method: 'PUT',
       url: '/api/business-hours',
+      headers: admin.authHeader,
       payload: { days: missingDay },
     });
 
@@ -168,13 +227,14 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
     const duplicateResponse = await app.inject({
       method: 'PUT',
       url: '/api/business-hours',
+      headers: admin.authHeader,
       payload: { days: duplicatedDays },
     });
 
     expect(duplicateResponse.statusCode).toBe(400);
   });
 
-  it('deve documentar as rotas GET e PUT /api/business-hours na especificação OpenAPI (/docs/json)', async () => {
+  it('deve documentar as rotas GET e PUT /api/business-hours com security bearerAuth na especificação OpenAPI (/docs/json)', async () => {
     const openApiRes = await app.inject({
       method: 'GET',
       url: '/docs/json',
@@ -182,11 +242,17 @@ describe('Rotas HTTP — Módulo de Horário de Funcionamento (/api/business-hou
 
     expect(openApiRes.statusCode).toBe(200);
     const spec = openApiRes.json<{
-      paths: Record<string, { get?: unknown; put?: unknown }>;
+      paths: Record<
+        string,
+        Record<string, { security?: Array<Record<string, unknown>> }>
+      >;
     }>();
 
-    expect(spec.paths['/api/business-hours']).toBeDefined();
-    expect(spec.paths['/api/business-hours']?.get).toBeDefined();
-    expect(spec.paths['/api/business-hours']?.put).toBeDefined();
+    expect(spec.paths['/api/business-hours']?.get?.security).toEqual([
+      { bearerAuth: [] },
+    ]);
+    expect(spec.paths['/api/business-hours']?.put?.security).toEqual([
+      { bearerAuth: [] },
+    ]);
   });
 });

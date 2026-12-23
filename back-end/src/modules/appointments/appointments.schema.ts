@@ -149,6 +149,28 @@ export const listAppointmentsQuerySchema = z.object({
     .describe('Filtro opcional por nome, e-mail ou dígitos do telefone do cliente'),
 });
 
+export const listMyAppointmentsQuerySchema = z.object({
+  includeHistory: z
+    .enum(['true', 'false'], {
+      invalid_type_error: 'O parâmetro includeHistory deve ser "true" ou "false".',
+    })
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true')
+    .describe(
+      'Quando "true", inclui também agendamentos passados e cancelados ordenados por startAt DESC (padrão: "false")',
+    ),
+});
+
+export const listMyAppointmentsFilterSchema = z.object({
+  includeHistory: z
+    .boolean({
+      invalid_type_error: 'O parâmetro includeHistory deve ser booleano.',
+    })
+    .optional()
+    .default(false),
+});
+
 export const appointmentIdParamsSchema = z.object({
   id: z
     .string({
@@ -245,6 +267,13 @@ export const appointmentResponseSchema = z.object({
     .uuid()
     .describe('UUID identificador do agendamento (utilizável para cancelamento por ID)'),
   serviceId: z.string().uuid().describe('UUID do serviço vinculado'),
+  customerId: z
+    .string()
+    .uuid()
+    .nullable()
+    .describe(
+      'UUID da conta do cliente vinculada ao agendamento, ou null quando criado em modo recepção/legado',
+    ),
   customerName: z.string().describe('Nome do cliente'),
   customerPhone: z
     .string()

@@ -17,16 +17,41 @@ import {
   cancelAppointmentByLookupBodySchema,
   createAppointmentBodySchema,
   listAppointmentsQuerySchema,
+  listMyAppointmentsFilterSchema,
 } from './appointments.schema.js';
 import {
   APPOINTMENT_STATUS,
+  type AppointmentActor,
   type AppointmentRecord,
   type AppointmentsRepository,
   type AppointmentsServiceOptions,
   type CancelAppointmentByLookupInput,
   type CreateAppointmentInput,
   type ListAppointmentsQueryInput,
+  type ListMyAppointmentsFilter,
 } from './appointments.types.js';
+
+/**
+ * Regra formal de propriedade (Seção 7.3 do PRD 2):
+ * Um agendamento pertence ao usuário autenticado se `customerId === user.id`
+ * ou `(customerId === null && customerPhone === user.phone)`.
+ */
+export function isAppointmentOwnedByUser(
+  appointment: Pick<AppointmentRecord, 'customerId' | 'customerPhone'>,
+  user: Pick<AppointmentActor, 'id' | 'phone'>,
+): boolean {
+  if (appointment.customerId === user.id) {
+    return true;
+  }
+
+  const normalizedUserPhone = extractPhoneDigits(user.phone);
+
+  return (
+    appointment.customerId === null &&
+    normalizedUserPhone.length > 0 &&
+    appointment.customerPhone === normalizedUserPhone
+  );
+}
 
 function matchesCustomerFilter(
   appointment: AppointmentRecord,
@@ -76,6 +101,7 @@ export class AppointmentsService {
 
   public async createAppointment(
     input: CreateAppointmentInput,
+    actor: AppointmentActor,
   ): Promise<AppointmentRecord> {
     const parsed = createAppointmentBodySchema.safeParse(input);
 
@@ -86,6 +112,7 @@ export class AppointmentsService {
 
     const normalizedPhone = normalizePhone(parsed.data.customerPhone);
     const startAt = new Date(parsed.data.startAt);
+    const customerId = actor.role === 'CUSTOMER' ? actor.id : null;
 
     return this.appointmentsRepository.executeInTransaction(async (tx) => {
       const service = await tx.findServiceById(parsed.data.serviceId);
@@ -131,6 +158,7 @@ export class AppointmentsService {
 
       return tx.createAppointment({
         serviceId: service.id,
+        customerId,
         customerName: parsed.data.customerName,
         customerPhone: normalizedPhone,
         customerEmail: parsed.data.customerEmail,
@@ -138,6 +166,34 @@ export class AppointmentsService {
         endAt,
       });
     });
+  }
+
+  public async listMyAppointments(
+    actor: AppointmentActor,
+    filter: ListMyAppointmentsFilter = {},
+  ): Promise<AppointmentRecord[]> {
+    const parsedFilter = listMyAppointmentsFilterSchema.safeParse(filter);
+
+    if (!parsedFilter.success) {
+      const message = parsedFilter.error.issues
+        .map((issue) => issue.message)
+        .join('; ');
+      throw AppError.badRequest('INVALID_APPOINTMENTS_QUERY', message);
+    }
+
+    const { includeHistory } = parsedFilter.data;
+    const appointments = await this.appointmentsRepository.findOwnedByUser({
+      userId: actor.id,
+      userPhone: extractPhoneDigits(actor.phone),
+      includeHistory,
+      now: this.nowProvider(),
+    });
+
+    return [...appointments].sort((first, second) =>
+      includeHistory
+        ? second.startAt.getTime() - first.startAt.getTime()
+        : first.startAt.getTime() - second.startAt.getTime(),
+    );
   }
 
   public async listFutureAppointments(
@@ -179,7 +235,10 @@ export class AppointmentsService {
     return sorted.filter((appointment) => matchesCustomerFilter(appointment, customer));
   }
 
-  public async cancelAppointmentById(id: string): Promise<AppointmentRecord> {
+  public async cancelAppointmentById(
+    id: string,
+    actor: AppointmentActor,
+  ): Promise<AppointmentRecord> {
     const parsed = appointmentIdParamsSchema.safeParse({ id });
 
     if (!parsed.success) {
@@ -192,6 +251,8 @@ export class AppointmentsService {
     if (!existing) {
       throw AppError.notFound('APPOINTMENT_NOT_FOUND', 'Agendamento não encontrado.');
     }
+
+    this.ensureActorCanCancelAppointment(existing, actor);
 
     if (existing.status === APPOINTMENT_STATUS.CANCELLED) {
       throw AppError.conflict(
@@ -208,6 +269,7 @@ export class AppointmentsService {
 
   public async cancelAppointmentByLookup(
     input: CancelAppointmentByLookupInput,
+    actor: AppointmentActor,
   ): Promise<AppointmentRecord> {
     const parsed = cancelAppointmentByLookupBodySchema.safeParse(input);
 
@@ -244,16 +306,46 @@ export class AppointmentsService {
     );
 
     if (!activeAppointment) {
+      if (
+        actor.role === 'CUSTOMER' &&
+        !matchingAppointments.some((appointment) =>
+          isAppointmentOwnedByUser(appointment, actor),
+        )
+      ) {
+        throw AppError.forbidden(
+          'FORBIDDEN',
+          'Você não possui permissão para cancelar o agendamento de outro cliente.',
+        );
+      }
+
       throw AppError.conflict(
         'APPOINTMENT_ALREADY_CANCELLED',
         'Este agendamento já foi cancelado.',
       );
     }
 
+    this.ensureActorCanCancelAppointment(activeAppointment, actor);
+
     return this.appointmentsRepository.markAsCancelled(
       activeAppointment.id,
       this.nowProvider(),
     );
+  }
+
+  private ensureActorCanCancelAppointment(
+    appointment: Pick<AppointmentRecord, 'customerId' | 'customerPhone'>,
+    actor: AppointmentActor,
+  ): void {
+    if (actor.role !== 'CUSTOMER') {
+      return;
+    }
+
+    if (!isAppointmentOwnedByUser(appointment, actor)) {
+      throw AppError.forbidden(
+        'FORBIDDEN',
+        'Você não possui permissão para cancelar o agendamento de outro cliente.',
+      );
+    }
   }
 
   private ensureWithinBusinessHours(

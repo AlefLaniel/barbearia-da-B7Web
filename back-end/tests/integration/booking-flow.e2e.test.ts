@@ -6,6 +6,10 @@ import type { AvailabilityResponseDto } from '../../src/modules/availability/ava
 import type { ServiceResponseDto } from '../../src/modules/services/services.types.js';
 import { zonedDateTimeToUtc } from '../../src/shared/date/time-slot.js';
 import {
+  createAuthenticatedTestUser,
+  type AuthenticatedTestUser,
+} from '../support/auth-test-helper.js';
+import {
   createIsolatedSqliteTestDatabase,
   type IsolatedSqliteTestDatabase,
 } from '../support/sqlite-test-db.js';
@@ -20,6 +24,7 @@ interface OpenApiOperationSpec {
   tags?: string[];
   summary?: string;
   description?: string;
+  security?: Array<Record<string, unknown>>;
   parameters?: Array<{ name: string; in: string; description?: string }>;
   requestBody?: {
     required?: boolean;
@@ -45,10 +50,14 @@ interface OpenApiDocumentSpec {
   paths: Record<string, Record<string, OpenApiOperationSpec>>;
 }
 
-describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => {
+describe('Fluxo E2E da API — Jornada Completa de Agendamento Autenticada', () => {
   let testDb: IsolatedSqliteTestDatabase;
   let app: FastifyInstance;
   let currentNow: Date;
+  let mainCustomer: AuthenticatedTestUser;
+  let secondCustomer: AuthenticatedTestUser;
+  let competitorCustomer: AuthenticatedTestUser;
+  let employee: AuthenticatedTestUser;
 
   beforeEach(async () => {
     testDb = await createIsolatedSqliteTestDatabase();
@@ -59,6 +68,35 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
       prismaClient: testDb.prisma,
       timeZone: SAO_PAULO_TZ,
       nowProvider: () => currentNow,
+    });
+
+    mainCustomer = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'CUSTOMER',
+      name: 'João Silva',
+      email: 'joao.silva@email.com',
+      phone: '(11) 99999-8888',
+      now: currentNow,
+    });
+    secondCustomer = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'CUSTOMER',
+      name: 'Mariana Costa',
+      email: 'mariana@cliente.com',
+      phone: '(21) 98888-7777',
+      now: currentNow,
+    });
+    competitorCustomer = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'CUSTOMER',
+      name: 'Pedro Concorrente',
+      email: 'pedro@cliente.com',
+      phone: '(11) 97777-6666',
+      now: currentNow,
+    });
+    employee = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'EMPLOYEE',
+      name: 'Funcionário Agenda',
+      email: 'agenda@barbeariab7.local',
+      phone: '(11) 99999-0002',
+      now: currentNow,
     });
 
     // Configura expediente semanal realista: Dom fechado, Seg..Sáb 09:00–19:00 (grade de 30 min)
@@ -114,10 +152,10 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     await testDb.cleanup();
   });
 
-  it('deve completar o ciclo real: listar serviços -> checar disponibilidade -> agendar -> rejeitar conflito (409) -> listar futuros com filtro -> cancelar por telefone+data/hora -> restaurar disponibilidade', async () => {
+  it('deve completar o ciclo real: listar serviços públicos -> checar disponibilidade pública -> agendar autenticado -> rejeitar conflito (409) -> listar na agenda (EMPLOYEE) e em /me (CUSTOMER) -> cancelar próprio -> restaurar disponibilidade', async () => {
     const targetDate = '2026-12-21'; // Segunda-feira
 
-    // 1. Listar serviços públicos ativos (GET /api/services)
+    // 1. Listar serviços públicos ativos sem token (GET /api/services)
     const servicesRes = await app.inject({
       method: 'GET',
       url: '/api/services',
@@ -147,7 +185,7 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const comboServiceId = comboService!.id;
     const haircutServiceId = haircutService!.id;
 
-    // 2. Checar disponibilidade inicial na data escolhida (GET /api/availability)
+    // 2. Checar disponibilidade inicial sem token na data escolhida (GET /api/availability)
     const initialAvailabilityRes = await app.inject({
       method: 'GET',
       url: `/api/availability?date=${targetDate}&serviceId=${comboServiceId}`,
@@ -172,10 +210,11 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const slot1400 = initialAvailability.slots.find((slot) => slot.time === '14:00');
     expect(slot1400).toBeDefined();
 
-    // 3. Criar agendamento às 14:00 usando o startAt retornado pela disponibilidade (POST /api/appointments)
+    // 3. Criar agendamento às 14:00 autenticado como CUSTOMER (POST /api/appointments)
     const createMainBookingRes = await app.inject({
       method: 'POST',
       url: '/api/appointments',
+      headers: mainCustomer.authHeader,
       payload: {
         serviceId: comboServiceId,
         startAt: slot1400!.startAt,
@@ -190,6 +229,7 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
 
     expect(createdBooking).toMatchObject({
       serviceId: comboServiceId,
+      customerId: mainCustomer.id,
       customerName: 'João Silva',
       customerPhone: '11999998888',
       customerEmail: 'joao.silva@email.com',
@@ -205,10 +245,11 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
       },
     });
 
-    // Cria um segundo agendamento válido em outro horário para exercitar ordenação e filtros na listagem
+    // Cria um segundo agendamento válido por outra cliente
     const createSecondBookingRes = await app.inject({
       method: 'POST',
       url: '/api/appointments',
+      headers: secondCustomer.authHeader,
       payload: {
         serviceId: haircutServiceId,
         startAt: '2026-12-22T10:00:00-03:00',
@@ -219,6 +260,17 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     });
     expect(createSecondBookingRes.statusCode).toBe(201);
     const secondBooking = createSecondBookingRes.json<AppointmentResponseDto>();
+
+    // Confirma que GET /api/appointments/me de João retorna apenas o agendamento dele
+    const myAppointmentsRes = await app.inject({
+      method: 'GET',
+      url: '/api/appointments/me',
+      headers: mainCustomer.authHeader,
+    });
+    expect(myAppointmentsRes.statusCode).toBe(200);
+    expect(myAppointmentsRes.json<AppointmentResponseDto[]>().map((a) => a.id)).toEqual([
+      createdBooking.id,
+    ]);
 
     // Confirma que a grade de disponibilidade do Combo (60 min) removeu 13:30, 14:00 e 14:30, preservando 13:00 e 15:00
     const afterBookingAvailabilityRes = await app.inject({
@@ -240,6 +292,7 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const conflictRes = await app.inject({
       method: 'POST',
       url: '/api/appointments',
+      headers: competitorCustomer.authHeader,
       payload: {
         serviceId: haircutServiceId,
         startAt: '2026-12-21T14:30:00-03:00',
@@ -256,10 +309,11 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
       },
     });
 
-    // 5. Listar agendamentos futuros e validar filtros por data e cliente (GET /api/appointments)
+    // 5. Listar agendamentos futuros e validar filtros por data e cliente como EMPLOYEE (GET /api/appointments)
     const allFutureRes = await app.inject({
       method: 'GET',
       url: '/api/appointments',
+      headers: employee.authHeader,
     });
     expect(allFutureRes.statusCode).toBe(200);
     expect(allFutureRes.json<AppointmentResponseDto[]>().map((item) => item.id)).toEqual([
@@ -270,6 +324,7 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const filteredByDateAndNameRes = await app.inject({
       method: 'GET',
       url: `/api/appointments?date=${targetDate}&customer=joão`,
+      headers: employee.authHeader,
     });
     expect(filteredByDateAndNameRes.statusCode).toBe(200);
     const filteredByNameList = filteredByDateAndNameRes.json<AppointmentResponseDto[]>();
@@ -279,16 +334,18 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const filteredByPhoneRes = await app.inject({
       method: 'GET',
       url: `/api/appointments?date=${targetDate}&customer=${encodeURIComponent('(11) 99999')}`,
+      headers: employee.authHeader,
     });
     expect(filteredByPhoneRes.statusCode).toBe(200);
     expect(filteredByPhoneRes.json<AppointmentResponseDto[]>().map((a) => a.id)).toEqual([
       createdBooking.id,
     ]);
 
-    // 6. Cancelar agendamento por telefone + data/hora local (POST /api/appointments/cancel)
+    // 6. Próprio cliente cancela agendamento por telefone + data/hora local (POST /api/appointments/cancel)
     const cancelByLookupRes = await app.inject({
       method: 'POST',
       url: '/api/appointments/cancel',
+      headers: mainCustomer.authHeader,
       payload: {
         customerPhone: '(11) 99999-8888',
         date: targetDate,
@@ -306,6 +363,7 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const futureOnTargetDateAfterCancelRes = await app.inject({
       method: 'GET',
       url: `/api/appointments?date=${targetDate}`,
+      headers: employee.authHeader,
     });
     expect(futureOnTargetDateAfterCancelRes.statusCode).toBe(200);
     expect(futureOnTargetDateAfterCancelRes.json<AppointmentResponseDto[]>()).toEqual([]);
@@ -329,6 +387,7 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const rebookAfterCancelRes = await app.inject({
       method: 'POST',
       url: '/api/appointments',
+      headers: competitorCustomer.authHeader,
       payload: {
         serviceId: haircutServiceId,
         startAt: '2026-12-21T14:30:00-03:00',
@@ -342,12 +401,13 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     const cancelByIdRes = await app.inject({
       method: 'PATCH',
       url: `/api/appointments/${rebookedAppointment.id}/cancel`,
+      headers: competitorCustomer.authHeader,
     });
     expect(cancelByIdRes.statusCode).toBe(200);
     expect(cancelByIdRes.json<AppointmentResponseDto>().status).toBe('CANCELLED');
   });
 
-  it('deve expor documentação OpenAPI 3 completa e descritiva para todos os endpoints públicos em /docs/json', async () => {
+  it('deve expor documentação OpenAPI 3 completa e descritiva em /docs/json com bearerAuth nas rotas protegidas', async () => {
     const response = await app.inject({
       method: 'GET',
       url: '/docs/json',
@@ -360,6 +420,8 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
     expect(spec.tags.map((tag) => tag.name)).toEqual(
       expect.arrayContaining([
         'Health',
+        'Auth',
+        'Users',
         'Services',
         'Business Hours',
         'Availability',
@@ -367,56 +429,76 @@ describe('Fluxo E2E da API Pública — Jornada Completa de Agendamento', () => 
       ]),
     );
 
-    const expectedPublicOperations: Array<{
+    const expectedOperations: Array<{
       path: string;
       method: string;
       tag: string;
+      requiresAuth: boolean;
       expectedStatusCodes: string[];
     }> = [
       {
         path: '/api/services',
         method: 'get',
         tag: 'Services',
-        expectedStatusCodes: ['200', '400'],
+        requiresAuth: false,
+        expectedStatusCodes: ['200', '400', '401', '403'],
       },
       {
         path: '/api/availability',
         method: 'get',
         tag: 'Availability',
+        requiresAuth: false,
         expectedStatusCodes: ['200', '400', '404', '422'],
       },
       {
         path: '/api/appointments',
         method: 'post',
         tag: 'Appointments',
-        expectedStatusCodes: ['201', '400', '404', '409', '422'],
+        requiresAuth: true,
+        expectedStatusCodes: ['201', '400', '401', '404', '409', '422'],
+      },
+      {
+        path: '/api/appointments/me',
+        method: 'get',
+        tag: 'Appointments',
+        requiresAuth: true,
+        expectedStatusCodes: ['200', '400', '401'],
       },
       {
         path: '/api/appointments',
         method: 'get',
         tag: 'Appointments',
-        expectedStatusCodes: ['200', '400'],
+        requiresAuth: true,
+        expectedStatusCodes: ['200', '400', '401', '403'],
       },
       {
         path: '/api/appointments/{id}/cancel',
         method: 'patch',
         tag: 'Appointments',
-        expectedStatusCodes: ['200', '400', '404', '409'],
+        requiresAuth: true,
+        expectedStatusCodes: ['200', '400', '401', '403', '404', '409'],
       },
       {
         path: '/api/appointments/cancel',
         method: 'post',
         tag: 'Appointments',
-        expectedStatusCodes: ['200', '400', '404', '409'],
+        requiresAuth: true,
+        expectedStatusCodes: ['200', '400', '401', '403', '404', '409'],
       },
     ];
 
-    for (const expectedOp of expectedPublicOperations) {
+    for (const expectedOp of expectedOperations) {
       const operation = spec.paths[expectedOp.path]?.[expectedOp.method];
       expect(operation, `Operação ${expectedOp.method.toUpperCase()} ${expectedOp.path}`).toBeDefined();
       expect(operation?.tags).toContain(expectedOp.tag);
       expect(operation?.summary?.length).toBeGreaterThan(5);
       expect(operation?.description?.length).toBeGreaterThan(15);
+
+      if (expectedOp.requiresAuth) {
+        expect(operation?.security).toEqual([{ bearerAuth: [] }]);
+      } else {
+        expect(operation?.security).toBeUndefined();
+      }
 
       for (const statusCode of expectedOp.expectedStatusCodes) {
         const responseSpec = operation?.responses?.[statusCode];

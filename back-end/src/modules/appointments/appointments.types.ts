@@ -1,4 +1,5 @@
 import type { TimeInterval } from '../../shared/date/time-slot.js';
+import type { UserRole } from '../../shared/security/jwt-token.js';
 import type { BusinessHoursRecord } from '../business-hours/business-hours.types.js';
 import type { ServiceRecord } from '../services/services.types.js';
 
@@ -10,6 +11,12 @@ export const APPOINTMENT_STATUS = {
 export type AppointmentStatus =
   (typeof APPOINTMENT_STATUS)[keyof typeof APPOINTMENT_STATUS];
 
+export interface AppointmentActor {
+  id: string;
+  role: UserRole;
+  phone: string;
+}
+
 export interface AppointmentServiceSummary {
   id: string;
   name: string;
@@ -20,6 +27,7 @@ export interface AppointmentServiceSummary {
 export interface AppointmentRecord {
   id: string;
   serviceId: string;
+  customerId: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail: string | null;
@@ -34,6 +42,7 @@ export interface AppointmentRecord {
 export interface AppointmentResponseDto {
   id: string;
   serviceId: string;
+  customerId: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail: string | null;
@@ -55,6 +64,7 @@ export interface CreateAppointmentInput {
 
 export interface CreateAppointmentData {
   serviceId: string;
+  customerId: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail: string | null;
@@ -67,9 +77,20 @@ export interface ListAppointmentsQueryInput {
   customer?: string;
 }
 
+export interface ListMyAppointmentsFilter {
+  includeHistory?: boolean;
+}
+
 export interface FindFutureScheduledAppointmentsParams {
   startFrom: Date;
   startBefore?: Date;
+}
+
+export interface FindOwnedAppointmentsParams {
+  userId: string;
+  userPhone: string;
+  includeHistory: boolean;
+  now: Date;
 }
 
 export interface CancelAppointmentByLookupInput {
@@ -92,6 +113,9 @@ export interface AppointmentsRepository {
   ): Promise<T>;
   findFutureScheduled(
     params: FindFutureScheduledAppointmentsParams,
+  ): Promise<AppointmentRecord[]>;
+  findOwnedByUser(
+    params: FindOwnedAppointmentsParams,
   ): Promise<AppointmentRecord[]>;
   findById(id: string): Promise<AppointmentRecord | null>;
   findByPhoneAndStartAt(

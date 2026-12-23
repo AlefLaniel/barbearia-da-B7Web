@@ -1,4 +1,4 @@
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyReply } from 'fastify';
 import { HTTP_STATUS } from '../../shared/errors/app-error.js';
 import type { ServicesService } from './services.service.js';
 import type {
@@ -25,7 +25,7 @@ export class ServicesController {
   constructor(private readonly servicesService: ServicesService) {}
 
   public list = async (
-    request: FastifyRequest<{ Querystring: { includeInactive: boolean } }>,
+    request: { query: { includeInactive: boolean } },
     reply: FastifyReply,
   ): Promise<ServiceResponseDto[]> => {
     const services = await this.servicesService.listServices({
@@ -37,7 +37,7 @@ export class ServicesController {
   };
 
   public create = async (
-    request: FastifyRequest<{ Body: CreateServiceInput }>,
+    request: { body: CreateServiceInput },
     reply: FastifyReply,
   ): Promise<ServiceResponseDto> => {
     const createdService = await this.servicesService.createService(request.body);
@@ -47,10 +47,10 @@ export class ServicesController {
   };
 
   public update = async (
-    request: FastifyRequest<{
-      Params: { id: string };
-      Body: UpdateServiceInput;
-    }>,
+    request: {
+      params: { id: string };
+      body: UpdateServiceInput;
+    },
     reply: FastifyReply,
   ): Promise<ServiceResponseDto> => {
     const updatedService = await this.servicesService.updateService(
@@ -63,7 +63,7 @@ export class ServicesController {
   };
 
   public deactivate = async (
-    request: FastifyRequest<{ Params: { id: string } }>,
+    request: { params: { id: string } },
     reply: FastifyReply,
   ): Promise<ServiceResponseDto> => {
     const deactivatedService = await this.servicesService.deactivateService(
@@ -75,7 +75,7 @@ export class ServicesController {
   };
 
   public activate = async (
-    request: FastifyRequest<{ Params: { id: string } }>,
+    request: { params: { id: string } },
     reply: FastifyReply,
   ): Promise<ServiceResponseDto> => {
     const activatedService = await this.servicesService.activateService(

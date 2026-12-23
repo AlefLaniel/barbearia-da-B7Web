@@ -13,6 +13,7 @@ import {
   type AppointmentStatus,
   type AppointmentTransactionContext,
   type FindFutureScheduledAppointmentsParams,
+  type FindOwnedAppointmentsParams,
 } from './appointments.types.js';
 
 const APPOINTMENT_INCLUDE = {
@@ -34,6 +35,7 @@ function toAppointmentRecord(row: PrismaAppointmentWithService): AppointmentReco
   return {
     id: row.id,
     serviceId: row.serviceId,
+    customerId: row.customerId,
     customerName: row.customerName,
     customerPhone: row.customerPhone,
     customerEmail: row.customerEmail,
@@ -110,6 +112,7 @@ export class PrismaAppointmentsRepository implements AppointmentsRepository {
           const created = await tx.appointment.create({
             data: {
               serviceId: data.serviceId,
+              customerId: data.customerId,
               customerName: data.customerName,
               customerPhone: data.customerPhone,
               customerEmail: data.customerEmail,
@@ -149,6 +152,39 @@ export class PrismaAppointmentsRepository implements AppointmentsRepository {
       include: APPOINTMENT_INCLUDE,
       orderBy: {
         startAt: 'asc',
+      },
+    });
+
+    return rows.map(toAppointmentRecord);
+  }
+
+  public async findOwnedByUser(
+    params: FindOwnedAppointmentsParams,
+  ): Promise<AppointmentRecord[]> {
+    const ownershipConditions: Prisma.AppointmentWhereInput[] = [
+      { customerId: params.userId },
+    ];
+
+    if (params.userPhone.length > 0) {
+      ownershipConditions.push({
+        customerId: null,
+        customerPhone: params.userPhone,
+      });
+    }
+
+    const where: Prisma.AppointmentWhereInput = params.includeHistory
+      ? { OR: ownershipConditions }
+      : {
+          OR: ownershipConditions,
+          status: APPOINTMENT_STATUS.SCHEDULED,
+          startAt: { gte: params.now },
+        };
+
+    const rows = await this.prismaClient.appointment.findMany({
+      where,
+      include: APPOINTMENT_INCLUDE,
+      orderBy: {
+        startAt: params.includeHistory ? 'desc' : 'asc',
       },
     });
 

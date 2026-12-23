@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/infra/http/app.js';
 import type { ServiceResponseDto } from '../../src/modules/services/services.types.js';
 import {
+  createAuthenticatedTestUser,
+  type AuthenticatedTestUser,
+} from '../support/auth-test-helper.js';
+import {
   createIsolatedSqliteTestDatabase,
   type IsolatedSqliteTestDatabase,
 } from '../support/sqlite-test-db.js';
@@ -11,12 +15,23 @@ import {
 describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
   let testDb: IsolatedSqliteTestDatabase;
   let app: FastifyInstance;
+  let admin: AuthenticatedTestUser;
+  let employee: AuthenticatedTestUser;
+  let customer: AuthenticatedTestUser;
 
   beforeEach(async () => {
     testDb = await createIsolatedSqliteTestDatabase();
     app = await buildApp({
       logger: false,
       prismaClient: testDb.prisma,
+    });
+
+    admin = await createAuthenticatedTestUser(testDb.prisma, { role: 'ADMIN' });
+    employee = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'EMPLOYEE',
+    });
+    customer = await createAuthenticatedTestUser(testDb.prisma, {
+      role: 'CUSTOMER',
     });
   });
 
@@ -25,10 +40,84 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     await testDb.cleanup();
   });
 
-  it('POST /api/services deve criar um serviço ativo (201) e validar campos inválidos (400)', async () => {
+  it('deve exigir ADMIN nas mutações de serviços e em ?includeInactive=true (401 sem token, 403 para CUSTOMER e EMPLOYEE)', async () => {
+    const seededServiceRes = await app.inject({
+      method: 'POST',
+      url: '/api/services',
+      headers: admin.authHeader,
+      payload: {
+        name: 'Corte Base',
+        durationMinutes: 30,
+        priceInCents: 4500,
+      },
+    });
+    expect(seededServiceRes.statusCode).toBe(201);
+    const serviceId = seededServiceRes.json<ServiceResponseDto>().id;
+
+    const adminOnlyEndpoints: Array<{
+      method: 'GET' | 'POST' | 'PATCH';
+      url: string;
+      payload?: Record<string, unknown>;
+    }> = [
+      { method: 'GET', url: '/api/services?includeInactive=true' },
+      {
+        method: 'POST',
+        url: '/api/services',
+        payload: {
+          name: 'Tentativa Não Autorizada',
+          durationMinutes: 30,
+          priceInCents: 3500,
+        },
+      },
+      {
+        method: 'PATCH',
+        url: `/api/services/${serviceId}`,
+        payload: { name: 'Alteração Não Autorizada' },
+      },
+      { method: 'PATCH', url: `/api/services/${serviceId}/deactivate` },
+      { method: 'PATCH', url: `/api/services/${serviceId}/activate` },
+    ];
+
+    for (const endpoint of adminOnlyEndpoints) {
+      const noTokenRes = await app.inject({
+        method: endpoint.method,
+        url: endpoint.url,
+        payload: endpoint.payload,
+      });
+      expect(noTokenRes.statusCode).toBe(401);
+      expect(noTokenRes.json()).toMatchObject({
+        error: { code: 'UNAUTHORIZED' },
+      });
+
+      const customerRes = await app.inject({
+        method: endpoint.method,
+        url: endpoint.url,
+        headers: customer.authHeader,
+        payload: endpoint.payload,
+      });
+      expect(customerRes.statusCode).toBe(403);
+      expect(customerRes.json()).toMatchObject({
+        error: { code: 'FORBIDDEN' },
+      });
+
+      const employeeRes = await app.inject({
+        method: endpoint.method,
+        url: endpoint.url,
+        headers: employee.authHeader,
+        payload: endpoint.payload,
+      });
+      expect(employeeRes.statusCode).toBe(403);
+      expect(employeeRes.json()).toMatchObject({
+        error: { code: 'FORBIDDEN' },
+      });
+    }
+  });
+
+  it('POST /api/services deve criar um serviço ativo (201) para ADMIN e validar campos inválidos (400)', async () => {
     const createResponse = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Corte Masculino',
         durationMinutes: 30,
@@ -49,6 +138,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const invalidDurationResponse = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Serviço Inválido',
         durationMinutes: 0,
@@ -66,6 +156,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const negativePriceResponse = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Serviço Negativo',
         durationMinutes: 30,
@@ -81,10 +172,11 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     });
   });
 
-  it('GET /api/services deve retornar apenas ativos por padrão e incluir inativos com ?includeInactive=true', async () => {
+  it('GET /api/services deve permanecer público para ativos e incluir inativos com ?includeInactive=true para ADMIN', async () => {
     const firstRes = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Corte Social',
         durationMinutes: 30,
@@ -96,6 +188,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const secondRes = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Barba Tradicional',
         durationMinutes: 30,
@@ -107,8 +200,10 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     await app.inject({
       method: 'PATCH',
       url: `/api/services/${secondService.id}/deactivate`,
+      headers: admin.authHeader,
     });
 
+    // Público (sem token) quando includeInactive é omitido
     const defaultListResponse = await app.inject({
       method: 'GET',
       url: '/api/services',
@@ -119,6 +214,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     expect(activeServices).toHaveLength(1);
     expect(activeServices[0]?.id).toBe(firstService.id);
 
+    // Público (sem token) quando includeInactive=false
     const explicitFalseResponse = await app.inject({
       method: 'GET',
       url: '/api/services?includeInactive=false',
@@ -127,9 +223,20 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     expect(explicitFalseResponse.statusCode).toBe(200);
     expect(explicitFalseResponse.json<ServiceResponseDto[]>()).toHaveLength(1);
 
+    // Acessível também para CUSTOMER e EMPLOYEE quando apenas ativos
+    const customerActiveList = await app.inject({
+      method: 'GET',
+      url: '/api/services',
+      headers: customer.authHeader,
+    });
+    expect(customerActiveList.statusCode).toBe(200);
+    expect(customerActiveList.json<ServiceResponseDto[]>()).toHaveLength(1);
+
+    // Restrito a ADMIN quando includeInactive=true
     const includeInactiveResponse = await app.inject({
       method: 'GET',
       url: '/api/services?includeInactive=true',
+      headers: admin.authHeader,
     });
 
     expect(includeInactiveResponse.statusCode).toBe(200);
@@ -157,6 +264,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const createRes = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Combo Corte + Barba',
         durationMinutes: 60,
@@ -169,6 +277,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const updateRes = await app.inject({
       method: 'PATCH',
       url: `/api/services/${service.id}`,
+      headers: admin.authHeader,
       payload: {
         priceInCents: 7500,
         durationMinutes: 50,
@@ -185,6 +294,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const emptyUpdateRes = await app.inject({
       method: 'PATCH',
       url: `/api/services/${service.id}`,
+      headers: admin.authHeader,
       payload: {},
     });
 
@@ -198,6 +308,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const invalidUuidRes = await app.inject({
       method: 'PATCH',
       url: '/api/services/id-invalido',
+      headers: admin.authHeader,
       payload: { name: 'Novo Nome' },
     });
 
@@ -206,6 +317,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const notFoundRes = await app.inject({
       method: 'PATCH',
       url: `/api/services/${randomUUID()}`,
+      headers: admin.authHeader,
       payload: { name: 'Novo Nome' },
     });
 
@@ -222,6 +334,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const createRes = await app.inject({
       method: 'POST',
       url: '/api/services',
+      headers: admin.authHeader,
       payload: {
         name: 'Hidratação Capilar',
         durationMinutes: 25,
@@ -233,6 +346,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const deactivateRes = await app.inject({
       method: 'PATCH',
       url: `/api/services/${created.id}/deactivate`,
+      headers: admin.authHeader,
     });
 
     expect(deactivateRes.statusCode).toBe(200);
@@ -241,6 +355,7 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const activateRes = await app.inject({
       method: 'PATCH',
       url: `/api/services/${created.id}/activate`,
+      headers: admin.authHeader,
     });
 
     expect(activateRes.statusCode).toBe(200);
@@ -250,28 +365,45 @@ describe('Rotas HTTP — Módulo de Serviços (/api/services)', () => {
     const deactivateNotFound = await app.inject({
       method: 'PATCH',
       url: `/api/services/${missingId}/deactivate`,
+      headers: admin.authHeader,
     });
     expect(deactivateNotFound.statusCode).toBe(404);
 
     const activateNotFound = await app.inject({
       method: 'PATCH',
       url: `/api/services/${missingId}/activate`,
+      headers: admin.authHeader,
     });
     expect(activateNotFound.statusCode).toBe(404);
   });
 
-  it('deve documentar todas as rotas de serviços na especificação OpenAPI (/docs/json)', async () => {
+  it('deve documentar todas as rotas de serviços e security bearerAuth nas mutações na especificação OpenAPI (/docs/json)', async () => {
     const openApiRes = await app.inject({
       method: 'GET',
       url: '/docs/json',
     });
 
     expect(openApiRes.statusCode).toBe(200);
-    const spec = openApiRes.json<{ paths: Record<string, unknown> }>();
+    const spec = openApiRes.json<{
+      paths: Record<
+        string,
+        Record<string, { security?: Array<Record<string, unknown>> }>
+      >;
+    }>();
 
-    expect(spec.paths['/api/services']).toBeDefined();
-    expect(spec.paths['/api/services/{id}']).toBeDefined();
-    expect(spec.paths['/api/services/{id}/deactivate']).toBeDefined();
-    expect(spec.paths['/api/services/{id}/activate']).toBeDefined();
+    expect(spec.paths['/api/services']?.get).toBeDefined();
+    expect(spec.paths['/api/services']?.get?.security).toBeUndefined();
+    expect(spec.paths['/api/services']?.post?.security).toEqual([
+      { bearerAuth: [] },
+    ]);
+    expect(spec.paths['/api/services/{id}']?.patch?.security).toEqual([
+      { bearerAuth: [] },
+    ]);
+    expect(
+      spec.paths['/api/services/{id}/deactivate']?.patch?.security,
+    ).toEqual([{ bearerAuth: [] }]);
+    expect(spec.paths['/api/services/{id}/activate']?.patch?.security).toEqual([
+      { bearerAuth: [] },
+    ]);
   });
 });

@@ -1,8 +1,20 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+export function resolveDotenvPath(currentDir: string): string {
+  const candidates = [
+    path.resolve(currentDir, '../../.env'),
+    path.resolve(currentDir, '../../../.env'),
+  ];
+
+  return (
+    candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0]!
+  );
+}
+
+dotenv.config({ path: resolveDotenvPath(__dirname) });
 
 const DEFAULT_PORT = 3333;
 const MAX_TCP_PORT = 65535;

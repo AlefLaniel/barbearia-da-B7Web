@@ -41,6 +41,12 @@ const mockedUsersManagementApi = vi.hoisted(() => ({
   activateUser: vi.fn(),
 }));
 
+const mockedCustomerAppointmentsApi = vi.hoisted(() => ({
+  listMyAppointments: vi.fn(),
+  cancelByLookup: vi.fn(),
+  cancelById: vi.fn(),
+}));
+
 vi.mock('../../modules/booking/booking.api', async (importOriginal) => ({
   ...(await importOriginal<
     typeof import('../../modules/booking/booking.api')
@@ -85,6 +91,16 @@ vi.mock(
       typeof import('../../modules/users-management/users-management.api')
     >()),
     usersManagementApi: mockedUsersManagementApi,
+  }),
+);
+
+vi.mock(
+  '../../modules/customer-appointments/customer-appointments.api',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('../../modules/customer-appointments/customer-appointments.api')
+    >()),
+    customerAppointmentsApi: mockedCustomerAppointmentsApi,
   }),
 );
 
@@ -152,6 +168,7 @@ describe('AppLayout por perfil e roteamento autenticado', () => {
     mockedServicesApi.listAllServices.mockResolvedValue([]);
     mockedBusinessHoursApi.listBusinessHours.mockResolvedValue([]);
     mockedUsersManagementApi.listUsers.mockResolvedValue([]);
+    mockedCustomerAppointmentsApi.listMyAppointments.mockResolvedValue([]);
   });
 
   it('renderiza menu, nome, badge Cliente e navegação completa do perfil CUSTOMER', async () => {

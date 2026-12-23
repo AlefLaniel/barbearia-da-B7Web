@@ -36,6 +36,7 @@ export type AppointmentStatus = 'SCHEDULED' | 'CANCELLED';
 export interface Appointment {
   id: string;
   serviceId: string;
+  customerId?: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail: string | null;

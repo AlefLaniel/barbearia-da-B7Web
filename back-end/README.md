@@ -1,8 +1,8 @@
 # Back-end — API REST da Barbearia (`barbearia-da-B7Web`)
 
-API REST responsável pelo catálogo de serviços, configuração de expediente semanal, motor de cálculo de disponibilidade de horários, agendamento transacional (com prevenção de sobreposição) e cancelamento lógico de agendamentos.
+API REST responsável pela autenticação JWT (`HS256`), controle de acesso por perfil (**RBAC**), gestão de equipe (`/api/users`), catálogo de serviços, configuração de expediente semanal, motor de disponibilidade de horários, agendamento transacional (com vínculo de cliente ou modo recepção) e cancelamento lógico com proteção de posse (**anti-IDOR**).
 
-Projetada para rodar **100% localmente** com SQLite + Prisma ORM e expor contratos padronizados documentados em **OpenAPI 3 / Swagger (`/docs`)**, facilitando tanto o consumo pelo `front-end/` quanto integrações externas futuras (bots de WhatsApp, agentes de IA, webhooks ou fluxos no n8n).
+Projetada para rodar **100% localmente** com SQLite + Prisma ORM e criptografia nativa do Node.js (`node:crypto`), expondo contratos padronizados documentados em **OpenAPI 3 / Swagger (`/docs`)**.
 
 ---
 
@@ -11,12 +11,12 @@ Projetada para rodar **100% localmente** com SQLite + Prisma ORM e expor contrat
 - [Requisitos](#requisitos)
 - [Stack Tecnológica](#stack-tecnológica)
 - [Variáveis de Ambiente](#variáveis-de-ambiente)
-- [Setup, Migrations, Seed e Execução](#setup-migrations-seed-e-execução)
+- [Setup, Migrations, Seed e Contas de Teste](#setup-migrations-seed-e-contas-de-teste)
 - [Scripts Disponíveis e Testes](#scripts-disponíveis-e-testes)
-- [Documentação Interativa (Swagger / OpenAPI)](#documentação-interativa-swagger--openapi)
+- [Documentação Interativa (Swagger / OpenAPI) e Autenticação `Bearer`](#documentação-interativa-swagger--openapi-e-autenticação-bearer)
+- [Matriz de Permissões por Perfil (RBAC)](#matriz-de-permissões-por-perfil-rbac)
 - [Padrão de Erros da API](#padrão-de-erros-da-api)
-- [Exemplos de `curl` — Endpoints Públicos](#exemplos-de-curl--endpoints-públicos)
-- [Endpoints de Gestão e Apoio](#endpoints-de-gestão-e-apoio)
+- [Exemplos de `curl` — Fluxos Públicos e Autenticados](#exemplos-de-curl--fluxos-públicos-e-autenticados)
 
 ---
 
@@ -24,7 +24,7 @@ Projetada para rodar **100% localmente** com SQLite + Prisma ORM e expor contrat
 
 - **Node.js**: `v20+` (recomendado `v24 LTS`)
 - **npm**: `v10+`
-- Não requer Docker nem servidor externo de banco de dados (utiliza **SQLite** local gerenciado pelo Prisma).
+- Não requer Docker, servidor externo de banco de dados nem serviços externos de autenticação.
 
 ---
 
@@ -32,7 +32,8 @@ Projetada para rodar **100% localmente** com SQLite + Prisma ORM e expor contrat
 
 - **Runtime & Linguagem**: Node.js + TypeScript (`strict: true`)
 - **Servidor HTTP**: Fastify 5 + `@fastify/cors`
-- **Validação & OpenAPI**: Zod + `fastify-type-provider-zod` + `@fastify/swagger` + `@fastify/swagger-ui`
+- **Segurança & Autenticação**: `node:crypto` nativo (`scrypt` com salt aleatório + `timingSafeEqual` para senhas e JWT `HS256` RFC 7519)
+- **Validação & OpenAPI**: Zod + `fastify-type-provider-zod` + `@fastify/swagger` + `@fastify/swagger-ui` (`bearerAuth`)
 - **Persistência**: Prisma ORM + SQLite (transações ACID)
 - **Testes Automatizados**: Vitest (`app.inject` + bancos SQLite temporários isolados por teste)
 
@@ -54,13 +55,13 @@ Crie o arquivo `back-end/.env` a partir de `back-end/.env.example`:
 
 ---
 
-## Setup, Migrations, Seed e Execução
+## Setup, Migrations, Seed e Contas de Teste
 
 1. **Acesse a pasta do back-end e instale as dependências:**
 
    ```bash
    cd back-end
-   npm install
+   npm ci
    ```
 
 2. **Configure o arquivo `.env`:**
@@ -82,15 +83,18 @@ Crie o arquivo `back-end/.env` a partir de `back-end/.env.example`:
    npm run prisma:seed
    ```
 
-   > O seed configura automaticamente o expediente padrão (**Segunda a Sábado das `09:00` às `19:00`**, **Domingo fechado**, grade de `30` minutos), cadastra 4 serviços iniciais (`Corte Masculino`, `Barba Completa`, `Combo Corte + Barba` e `Acabamento e Sobrancelha`) e cria de forma idempotente 3 contas locais de desenvolvimento:
-   >
-   > | Perfil (`role`) | E-mail | Senha Local (Seed) | Telefone |
-   > | :--- | :--- | :--- | :--- |
-   > | `ADMIN` | `admin@barbeariab7.local` | `Admin@123` | `11999990001` |
-   > | `EMPLOYEE` | `funcionario@barbeariab7.local` | `Func@123` | `11999990002` |
-   > | `CUSTOMER` | `cliente@barbeariab7.local` | `Cliente@123` | `11999990003` |
-   >
-   > *Nota de segurança:* As credenciais acima são exclusivamente fictícias para desenvolvimento e testes locais. Em produção, defina `JWT_SECRET` e credenciais administrativas seguras via variáveis de ambiente.
+   O seed é idempotente e configura:
+   - **Expediente padrão**: Segunda a Sábado das `09:00` às `19:00` (grade de `30` minutos) e Domingo fechado.
+   - **Serviços iniciais**: `Corte Masculino`, `Barba Completa`, `Combo Corte + Barba` e `Acabamento e Sobrancelha`.
+   - **3 contas locais de teste** (uma para cada perfil RBAC):
+
+   | Perfil (`role`) | Nome | E-mail | Senha Local (Seed) | Telefone |
+   | :--- | :--- | :--- | :--- | :--- |
+   | `ADMIN` | Administrador B7Web | `admin@barbeariab7.local` | `Admin@123` | `11999990001` |
+   | `EMPLOYEE` | Funcionário B7Web | `funcionario@barbeariab7.local` | `Func@123` | `11999990002` |
+   | `CUSTOMER` | Cliente B7Web | `cliente@barbeariab7.local` | `Cliente@123` | `11999990003` |
+
+   > *Nota de segurança:* As credenciais acima são fictícias para desenvolvimento local. Em produção, configure `JWT_SECRET` forte e credenciais administrativas seguras via ambiente.
 
 4. **Inicie o servidor em modo de desenvolvimento (hot-reload):**
 
@@ -119,13 +123,13 @@ Crie o arquivo `back-end/.env` a partir de `back-end/.env.example`:
 | `npm run test:watch` | Executa o Vitest em modo interativo. |
 | `npm run prisma:generate` | Regenera o Prisma Client a partir de `prisma/schema.prisma`. |
 | `npm run prisma:migrate` | Aplica migrations em desenvolvimento (`prisma migrate dev`). |
-| `npm run prisma:seed` | Popula expediente semanal e serviços iniciais (`prisma db seed`). |
+| `npm run prisma:seed` | Popula expediente semanal, serviços iniciais e as 3 contas de teste (`prisma db seed`). |
 
-> Os testes de integração e E2E (`tests/integration/*.test.ts`) criam arquivos SQLite temporários exclusivos no diretório temporário do sistema operacional e os removem ao término de cada teste, sem alterar o banco local `prisma/dev.db`.
+> Os testes de integração e E2E (`tests/integration/*.test.ts`) criam arquivos SQLite temporários exclusivos no diretório temporário do sistema operacional e os removem ao término de cada teste, preservando intacto o banco local `prisma/dev.db`.
 
 ---
 
-## Documentação Interativa (Swagger / OpenAPI)
+## Documentação Interativa (Swagger / OpenAPI) e Autenticação `Bearer`
 
 Com o servidor em execução (padrão `http://localhost:3333`):
 
@@ -133,17 +137,64 @@ Com o servidor em execução (padrão `http://localhost:3333`):
 - **Especificação OpenAPI 3.0 (JSON)**: `http://localhost:3333/docs/json`
 - **Healthcheck**: `http://localhost:3333/api/health`
 
+### Como autenticar no Swagger (`/docs`)
+
+A especificação OpenAPI registra o esquema de segurança `bearerAuth` (`HTTP Bearer JWT`). Para testar rotas protegidas diretamente pelo navegador:
+
+1. Abra `http://localhost:3333/docs`.
+2. Expanda `POST /api/auth/login` (tag **Auth**), clique em **Try it out** e envie um JSON com e-mail e senha de qualquer conta de teste, por exemplo:
+   ```json
+   {
+     "email": "admin@barbeariab7.local",
+     "password": "Admin@123"
+   }
+   ```
+3. Copie a string `token` retornada na resposta `200 OK`.
+4. Clique no botão **Authorize** (canto superior direito do Swagger UI).
+5. No campo **`Value`** de `bearerAuth (http, Bearer)`, cole **somente o `<token>`** (o Swagger UI adiciona automaticamente o prefixo `Bearer ` no cabeçalho HTTP `Authorization: Bearer <token>`).
+6. Clique em **Authorize** e depois em **Close**. Todas as chamadas subsequentes feitas pelo botão **Execute** nas rotas com cadeado enviarão o token configurado.
+
+---
+
+## Matriz de Permissões por Perfil (RBAC)
+
+Em toda requisição autenticada, o hook `authenticateJwt` verifica a assinatura `HS256`, o prazo de expiração (`exp`) e consulta o usuário no SQLite para garantir `isActive === true`. Caso uma conta seja desativada (`PATCH /api/users/:id/deactivate`), qualquer token anteriormente emitido para ela passa a receber **`401 UNAUTHORIZED` imediatamente**.
+
+| Endpoint | Visitante (Sem Token) | `CUSTOMER` | `EMPLOYEE` | `ADMIN` |
+| :--- | :---: | :---: | :---: | :---: |
+| `GET /api/health` e `GET /docs` | ✅ | ✅ | ✅ | ✅ |
+| `POST /api/auth/register` | ✅ (fixa `role = CUSTOMER`) | ✅ | ✅ | ✅ |
+| `POST /api/auth/login` | ✅ | ✅ | ✅ | ✅ |
+| `GET /api/auth/me` | ❌ `401` | ✅ | ✅ | ✅ |
+| `GET /api/services` (ativos) | ✅ | ✅ | ✅ | ✅ |
+| `GET /api/services?includeInactive=true` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `POST /api/services` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `PATCH /api/services/:id` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `PATCH /api/services/:id/deactivate\|activate` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `GET /api/business-hours` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `PUT /api/business-hours` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `GET /api/availability` | ✅ | ✅ | ✅ | ✅ |
+| `POST /api/appointments` | ❌ `401` | ✅ (`customerId = user.id`) | ✅ (`customerId = null`) | ✅ (`customerId = null`) |
+| `GET /api/appointments/me` | ❌ `401` | ✅ (próprios) | ✅ (próprios) | ✅ (próprios) |
+| `GET /api/appointments` (agenda geral) | ❌ `401` | ❌ `403` | ✅ | ✅ |
+| `PATCH /api/appointments/:id/cancel` | ❌ `401` | ⚠️ Somente próprios (`403` se alheio) | ✅ | ✅ |
+| `POST /api/appointments/cancel` | ❌ `401` | ⚠️ Somente próprios (`403` se alheio) | ✅ | ✅ |
+| `GET /api/users` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `POST /api/users` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `PATCH /api/users/:id` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+| `PATCH /api/users/:id/deactivate\|activate` | ❌ `401` | ❌ `403` | ❌ `403` | ✅ |
+
 ---
 
 ## Padrão de Erros da API
 
-Todas as respostas de erro utilizam um envelope JSON consistente:
+Todas as respostas de erro utilizam um envelope JSON consistente (sem expor `passwordHash`, segredos ou stack trace):
 
 ```json
 {
   "error": {
-    "code": "APPOINTMENT_CONFLICT",
-    "message": "O horário selecionado não está mais disponível."
+    "code": "FORBIDDEN",
+    "message": "Você não possui permissão para executar esta operação."
   }
 }
 ```
@@ -152,154 +203,133 @@ Principais códigos de erro:
 - `400 Bad Request`: `VALIDATION_ERROR`, `BAD_REQUEST`
 - `401 Unauthorized`: `UNAUTHORIZED`, `INVALID_CREDENTIALS`
 - `403 Forbidden`: `FORBIDDEN`, `USER_INACTIVE`
-- `404 Not Found`: `SERVICE_NOT_FOUND`, `APPOINTMENT_NOT_FOUND`, `ROUTE_NOT_FOUND`
+- `404 Not Found`: `USER_NOT_FOUND`, `SERVICE_NOT_FOUND`, `APPOINTMENT_NOT_FOUND`, `ROUTE_NOT_FOUND`
 - `409 Conflict`: `EMAIL_ALREADY_EXISTS`, `APPOINTMENT_CONFLICT`, `APPOINTMENT_ALREADY_CANCELLED`
-- `422 Unprocessable Entity`: `SERVICE_INACTIVE`, `APPOINTMENT_IN_PAST`, `OUTSIDE_BUSINESS_HOURS`
+- `422 Unprocessable Entity`: `SELF_ACTION_FORBIDDEN`, `SERVICE_INACTIVE`, `APPOINTMENT_IN_PAST`, `OUTSIDE_BUSINESS_HOURS`
 - `500 Internal Server Error`: `INTERNAL_SERVER_ERROR`
 
 ---
 
-## Exemplos de `curl` — Endpoints Públicos
+## Exemplos de `curl` — Fluxos Públicos e Autenticados
 
 Nos exemplos abaixo, assuma a API rodando em `http://localhost:3333`.
 
-### 1. Listar Serviços (`GET /api/services`)
+### 1. Autenticar e obter o token JWT (`POST /api/auth/login`)
 
-Lista por padrão apenas os serviços ativos (`isActive = true`), ordenados alfabeticamente e com preços em centavos (`priceInCents`):
+```bash
+curl -X POST "http://localhost:3333/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{
+    "email": "cliente@barbeariab7.local",
+    "password": "Cliente@123"
+  }'
+```
+
+Guarde o campo `token` retornado para enviar nas chamadas autenticadas (`Authorization: Bearer <token>`).
+
+---
+
+### 2. Listar Serviços (`GET /api/services`)
+
+Público para serviços ativos (`isActive = true`):
 
 ```bash
 curl -X GET "http://localhost:3333/api/services" \
   -H "Accept: application/json"
 ```
 
-Para incluir também serviços inativos (visão administrativa):
+Incluindo serviços inativos (exclusivo `ADMIN`):
 
 ```bash
 curl -X GET "http://localhost:3333/api/services?includeInactive=true" \
+  -H "Authorization: Bearer COLE_AQUI_TOKEN_ADMIN" \
   -H "Accept: application/json"
 ```
 
 ---
 
-### 2. Verificar Disponibilidade de Horários (`GET /api/availability`)
-
-Retorna os slots livres em uma data civil (`YYYY-MM-DD`) que comportam integralmente a duração do serviço informado (`serviceId`), descontando agendamentos `SCHEDULED` e horários já passados:
+### 3. Verificar Disponibilidade de Horários (`GET /api/availability` — Público)
 
 ```bash
-curl -X GET "http://localhost:3333/api/availability?date=2026-12-21&serviceId=COLE_AQUI_O_UUID_DO_SERVICO" \
+curl -X GET "http://localhost:3333/api/availability?date=2026-12-28&serviceId=COLE_AQUI_O_UUID_DO_SERVICO" \
   -H "Accept: application/json"
-```
-
-Exemplo de resposta (`200 OK`):
-
-```json
-{
-  "date": "2026-12-21",
-  "serviceId": "8f14e45f-ea7a-4b10-9c3d-1234567890ab",
-  "serviceDurationMinutes": 30,
-  "isOpen": true,
-  "slots": [
-    {
-      "time": "09:00",
-      "startAt": "2026-12-21T12:00:00.000Z",
-      "endAt": "2026-12-21T12:30:00.000Z"
-    }
-  ]
-}
 ```
 
 ---
 
-### 3. Criar Agendamento (`POST /api/appointments`)
+### 4. Criar Agendamento (`POST /api/appointments` — Autenticado)
 
-Agenda um serviço ativo em transação ACID. Aceita `startAt` em ISO-8601 (tanto o valor UTC retornado pelo slot da disponibilidade quanto com offset explícito `-03:00`). O campo `customerPhone` aceita máscaras e é normalizado automaticamente para dígitos; `customerEmail` é opcional:
+Quando autenticado como `CUSTOMER`, a API vincula automaticamente `customerId = user.id`. Quando autenticado como `EMPLOYEE` ou `ADMIN` (**Modo Recepção**), grava `customerId = null`:
 
 ```bash
 curl -X POST "http://localhost:3333/api/appointments" \
+  -H "Authorization: Bearer COLE_AQUI_O_TOKEN_JWT" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json" \
   -d '{
     "serviceId": "COLE_AQUI_O_UUID_DO_SERVICO",
-    "startAt": "2026-12-21T14:00:00-03:00",
-    "customerName": "João Silva",
-    "customerPhone": "(11) 99999-8888",
-    "customerEmail": "joao@email.com"
+    "startAt": "2026-12-28T14:00:00-03:00",
+    "customerName": "Cliente B7Web",
+    "customerPhone": "(11) 99999-0003",
+    "customerEmail": "cliente@barbeariab7.local"
   }'
 ```
 
 ---
 
-### 4. Listar Agendamentos Futuros (`GET /api/appointments`)
+### 5. Consultar Meus Agendamentos (`GET /api/appointments/me` — Autenticado)
 
-Lista agendamentos futuros ativos (`startAt >= agora` e `status = "SCHEDULED"`) em ordem cronológica (`startAt ASC`).
-
-Sem filtros:
+Retorna apenas agendamentos futuros ativos do usuário logado (ou todos, incluindo passados e cancelados, com `?includeHistory=true`):
 
 ```bash
-curl -X GET "http://localhost:3333/api/appointments" \
-  -H "Accept: application/json"
-```
-
-Com filtros opcionais combináveis por `date` (`YYYY-MM-DD`) e `customer` (busca parcial por nome, e-mail ou dígitos do telefone):
-
-```bash
-curl -X GET "http://localhost:3333/api/appointments?date=2026-12-21&customer=Joao" \
+curl -X GET "http://localhost:3333/api/appointments/me?includeHistory=true" \
+  -H "Authorization: Bearer COLE_AQUI_TOKEN_CLIENTE" \
   -H "Accept: application/json"
 ```
 
 ---
 
-### 5. Cancelar Agendamento
+### 6. Listar Agenda Geral (`GET /api/appointments` — `EMPLOYEE` e `ADMIN`)
 
-O cancelamento é lógico (`status: "CANCELLED"` + `cancelledAt`) e libera imediatamente o horário na consulta de disponibilidade. Suporta dois modos:
+```bash
+curl -X GET "http://localhost:3333/api/appointments?date=2026-12-28&customer=Cliente" \
+  -H "Authorization: Bearer COLE_AQUI_TOKEN_EMPLOYEE_OU_ADMIN" \
+  -H "Accept: application/json"
+```
 
-#### 5a. Cancelar por ID (`PATCH /api/appointments/:id/cancel`)
+---
+
+### 7. Cancelar Agendamento (`PATCH /api/appointments/:id/cancel` ou `POST /api/appointments/cancel`)
+
+`EMPLOYEE` e `ADMIN` cancelam qualquer agendamento; `CUSTOMER` cancela apenas agendamentos próprios (`403 FORBIDDEN` se tentar cancelar horário de terceiro):
 
 ```bash
 curl -X PATCH "http://localhost:3333/api/appointments/COLE_AQUI_O_UUID_DO_AGENDAMENTO/cancel" \
+  -H "Authorization: Bearer COLE_AQUI_O_TOKEN_JWT" \
   -H "Accept: application/json"
-```
-
-#### 5b. Cancelar por Telefone + Data/Hora (`POST /api/appointments/cancel`)
-
-Usando data civil (`YYYY-MM-DD`) e horário local (`HH:mm`) no fuso da barbearia:
-
-```bash
-curl -X POST "http://localhost:3333/api/appointments/cancel" \
-  -H "Content-Type: application/json" \
-  -H "Accept: application/json" \
-  -d '{
-    "customerPhone": "(11) 99999-8888",
-    "date": "2026-12-21",
-    "time": "14:00"
-  }'
-```
-
-Ou informando o instante `startAt` em ISO-8601:
-
-```bash
-curl -X POST "http://localhost:3333/api/appointments/cancel" \
-  -H "Content-Type: application/json" \
-  -H "Accept: application/json" \
-  -d '{
-    "customerPhone": "11999998888",
-    "startAt": "2026-12-21T14:00:00-03:00"
-  }'
 ```
 
 ---
 
-## Endpoints de Gestão e Apoio
+### 8. Gestão de Equipe e Usuários (`/api/users` — Exclusivo `ADMIN`)
 
-Além dos endpoints públicos principais, a API expõe as rotas operacionais documentadas em `/docs`:
+```bash
+curl -X POST "http://localhost:3333/api/users" \
+  -H "Authorization: Bearer COLE_AQUI_TOKEN_ADMIN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{
+    "name": "Marcos Barbeiro",
+    "email": "marcos@barbeariab7.local",
+    "phone": "(11) 97777-6666",
+    "password": "SenhaInicial123",
+    "role": "EMPLOYEE"
+  }'
+```
 
-- `POST /api/auth/register` — Auto-cadastro público de conta de cliente (`role = "CUSTOMER"`), retornando `{ token, user }`.
-- `POST /api/auth/login` — Autenticação com e-mail e senha, retornando `{ token, user }`.
-- `GET /api/auth/me` — Consulta os dados públicos do perfil autenticado (`Authorization: Bearer <token>`).
-- `POST /api/services` — Cadastra um novo serviço.
-- `PATCH /api/services/:id` — Atualiza parcialmente nome, duração, preço ou descrição de um serviço.
-- `PATCH /api/services/:id/deactivate` — Desativa logicamente um serviço (`isActive = false`).
-- `PATCH /api/services/:id/activate` — Reativa um serviço (`isActive = true`).
-- `GET /api/business-hours` — Consulta o horário de funcionamento dos 7 dias da semana (`0` = Domingo a `6` = Sábado).
-- `PUT /api/business-hours` — Atualiza o horário de funcionamento semanal completo.
-- `GET /api/health` — Verifica saúde operacional, serviço, timezone configurado e timestamp atual.
+Demais endpoints do módulo:
+- `GET /api/users?role=EMPLOYEE&includeInactive=true&search=marcos`
+- `PATCH /api/users/:id` (edição parcial e redefinição opcional de senha; bloqueia auto-rebaixamento do `ADMIN` com `422 SELF_ACTION_FORBIDDEN`)
+- `PATCH /api/users/:id/deactivate` (revoga acesso imediatamente; bloqueia auto-desativação com `422 SELF_ACTION_FORBIDDEN`)
+- `PATCH /api/users/:id/activate`

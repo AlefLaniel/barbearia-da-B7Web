@@ -10,6 +10,7 @@ import {
 } from '../booking.schema';
 
 interface CustomerDetailsFormProps {
+  initialValues?: CustomerDetailsFormValues;
   isSubmitting: boolean;
   isSubmitDisabled: boolean;
   onSubmit: (values: CustomerDetailsFormValues) => void;
@@ -47,7 +48,12 @@ function TextField({ id, label, hint, error, ref, ...inputProps }: TextFieldProp
   );
 }
 
-export function CustomerDetailsForm({ isSubmitting, isSubmitDisabled, onSubmit }: CustomerDetailsFormProps) {
+export function CustomerDetailsForm({
+  initialValues = EMPTY_CUSTOMER_DETAILS,
+  isSubmitting,
+  isSubmitDisabled,
+  onSubmit,
+}: CustomerDetailsFormProps) {
   const {
     register,
     control,
@@ -55,7 +61,7 @@ export function CustomerDetailsForm({ isSubmitting, isSubmitDisabled, onSubmit }
     formState: { errors },
   } = useForm<CustomerDetailsFormValues>({
     resolver: zodResolver(customerDetailsSchema),
-    defaultValues: EMPTY_CUSTOMER_DETAILS,
+    defaultValues: initialValues,
   });
 
   return (

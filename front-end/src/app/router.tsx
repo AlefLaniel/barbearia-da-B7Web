@@ -12,47 +12,13 @@ import { LoginPage } from '../modules/auth/pages/LoginPage';
 import { RegisterPage } from '../modules/auth/pages/RegisterPage';
 import { BookingPage } from '../modules/booking/pages/BookingPage';
 import { CancelAppointmentPage } from '../modules/customer-appointments/pages/CancelAppointmentPage';
+import { MyAppointmentsPage } from '../modules/customer-appointments/pages/MyAppointmentsPage';
 import { BusinessHoursPage } from '../modules/schedule-management/pages/BusinessHoursPage';
 import { ScheduleListPage } from '../modules/schedule-management/pages/ScheduleListPage';
 import { ServicesManagementPage } from '../modules/services-management/pages/ServicesManagementPage';
 import { UsersManagementPage } from '../modules/users-management/pages/UsersManagementPage';
 import { AppLayout } from '../shared/components/AppLayout';
 import { FeedbackBanner } from '../shared/components/FeedbackBanner';
-
-function MyAppointmentsPlaceholderPage() {
-  return (
-    <section
-      aria-labelledby="my-appointments-placeholder-heading"
-      className="space-y-6"
-    >
-      <header className="space-y-2">
-        <h1
-          id="my-appointments-placeholder-heading"
-          className="text-2xl font-bold tracking-tight text-stone-950 sm:text-3xl"
-        >
-          Meus Agendamentos
-        </h1>
-        <p className="text-sm text-stone-600 sm:text-base">
-          Consulte e gerencie os horários vinculados à sua conta de cliente.
-        </p>
-      </header>
-
-      <FeedbackBanner
-        variant="info"
-        title="Área em preparação"
-        message="A consulta detalhada e o histórico dos seus agendamentos estarão disponíveis na próxima etapa."
-        action={
-          <Link
-            to="/"
-            className="inline-flex items-center rounded-lg bg-stone-950 px-4 py-2 text-xs font-semibold text-stone-50 transition-colors hover:bg-stone-800"
-          >
-            Agendar novo horário
-          </Link>
-        }
-      />
-    </section>
-  );
-}
 
 function NotFoundPage() {
   const { user } = useAuth();
@@ -126,7 +92,7 @@ export const appRoutes: RouteObject[] = [
             path: '/meus-agendamentos',
             element: (
               <RoleGuard allowedRoles={['CUSTOMER']}>
-                <MyAppointmentsPlaceholderPage />
+                <MyAppointmentsPage />
               </RoleGuard>
             ),
           },

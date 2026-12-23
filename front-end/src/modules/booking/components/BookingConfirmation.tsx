@@ -8,6 +8,7 @@ import type { Appointment } from '../booking.types';
 
 interface BookingConfirmationProps {
   appointment: Appointment;
+  isReceptionMode?: boolean;
   onNewBooking: () => void;
 }
 
@@ -19,7 +20,11 @@ const COPY_STATUS_MESSAGES: Record<CopyStatus, string> = {
   failed: 'Não foi possível copiar automaticamente. Selecione o ID e copie manualmente.',
 };
 
-export function BookingConfirmation({ appointment, onNewBooking }: BookingConfirmationProps) {
+export function BookingConfirmation({
+  appointment,
+  isReceptionMode = false,
+  onNewBooking,
+}: BookingConfirmationProps) {
   const { formatLongDate, formatTime } = useBarbershopTime();
   const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
 
@@ -79,7 +84,7 @@ export function BookingConfirmation({ appointment, onNewBooking }: BookingConfir
         ))}
       </dl>
 
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-col flex-wrap gap-3 sm:flex-row">
         <button
           type="button"
           onClick={onNewBooking}
@@ -87,12 +92,29 @@ export function BookingConfirmation({ appointment, onNewBooking }: BookingConfir
         >
           Fazer novo agendamento
         </button>
-        <Link
-          to="/cancelar"
-          className="rounded-xl border border-stone-300 px-5 py-3 text-center font-semibold text-stone-800 hover:bg-stone-100"
-        >
-          Precisa cancelar? Acesse aqui
-        </Link>
+        {isReceptionMode ? (
+          <Link
+            to="/admin/agenda"
+            className="rounded-xl border border-stone-300 px-5 py-3 text-center font-semibold text-stone-800 hover:bg-stone-100"
+          >
+            Voltar para Agenda
+          </Link>
+        ) : (
+          <>
+            <Link
+              to="/meus-agendamentos"
+              className="rounded-xl bg-amber-500 px-5 py-3 text-center font-semibold text-stone-950 hover:bg-amber-400"
+            >
+              Ver Meus Agendamentos
+            </Link>
+            <Link
+              to="/cancelar"
+              className="rounded-xl border border-stone-300 px-5 py-3 text-center font-semibold text-stone-800 hover:bg-stone-100"
+            >
+              Precisa cancelar? Acesse aqui
+            </Link>
+          </>
+        )}
       </div>
     </section>
   );

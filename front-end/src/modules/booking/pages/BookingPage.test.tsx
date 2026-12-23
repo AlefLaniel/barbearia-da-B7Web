@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../../app/providers';
 import { ApiClientError } from '../../../infra/http/api-client';
+import type { AuthUser } from '../../auth/auth.types';
 import type { Appointment, BookableService, DayAvailability } from '../booking.types';
 import { BookingPage } from './BookingPage';
 
@@ -65,12 +66,12 @@ const CREATED_APPOINTMENT: Appointment = {
   service: { id: SERVICES[0]!.id, name: 'Corte Clássico', durationMinutes: 30, priceInCents: 4500 },
 };
 
-function renderBookingPage() {
+function renderBookingPage(initialAuthUser?: AuthUser | null) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
-    <AppProviders queryClient={queryClient}>
+    <AppProviders queryClient={queryClient} initialAuthUser={initialAuthUser}>
       <MemoryRouter>
         <BookingPage />
       </MemoryRouter>
@@ -215,4 +216,87 @@ describe('BookingPage', () => {
     expect(await screen.findByText('Erro ao carregar serviços')).toBeInTheDocument();
     expect(screen.getByText('API offline.')).toBeInTheDocument();
   });
+
+  it('pré-preenche dados da conta autenticada para CUSTOMER e exibe link para /meus-agendamentos na confirmação', async () => {
+    const customerUser: AuthUser = {
+      id: 'customer-1',
+      name: 'Cliente B7Web',
+      email: 'cliente@barbeariab7.local',
+      phone: '11999990003',
+      role: 'CUSTOMER',
+      isActive: true,
+      createdAt: '2030-01-01T10:00:00.000Z',
+      updatedAt: '2030-01-01T10:00:00.000Z',
+    };
+    mockedBookingApi.createAppointment.mockResolvedValue({
+      ...CREATED_APPOINTMENT,
+      customerId: customerUser.id,
+      customerName: customerUser.name,
+      customerPhone: customerUser.phone,
+      customerEmail: customerUser.email,
+    });
+    const user = userEvent.setup();
+
+    renderBookingPage(customerUser);
+
+    expect(screen.queryByText('Modo Recepção ativo')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Nome completo/)).toHaveValue('Cliente B7Web');
+    expect(screen.getByLabelText(/Telefone/)).toHaveValue('(11) 99999-0003');
+    expect(screen.getByLabelText(/E-mail/)).toHaveValue('cliente@barbeariab7.local');
+
+    await selectServiceAndFirstSlot(user);
+    await user.click(screen.getByRole('button', { name: 'Confirmar agendamento' }));
+
+    expect(await screen.findByRole('heading', { name: 'Agendamento confirmado!' })).toBeInTheDocument();
+    expect(mockedBookingApi.createAppointment).toHaveBeenCalledWith({
+      serviceId: SERVICES[0]!.id,
+      startAt: OPEN_DAY.slots[0]!.startAt,
+      customerName: 'Cliente B7Web',
+      customerPhone: '(11) 99999-0003',
+      customerEmail: 'cliente@barbeariab7.local',
+    });
+    expect(
+      screen.getByRole('link', { name: 'Ver Meus Agendamentos' }),
+    ).toHaveAttribute('href', '/meus-agendamentos');
+  });
+
+  it.each(['EMPLOYEE', 'ADMIN'] as const)(
+    'exibe banner de Modo Recepção, mantém formulário em branco e oferece retorno para /admin/agenda para %s',
+    async (staffRole) => {
+      const staffUser: AuthUser = {
+        id: `staff-${staffRole.toLowerCase()}`,
+        name: 'Operador Recepção',
+        email: 'equipe@barbeariab7.local',
+        phone: '11999990002',
+        role: staffRole,
+        isActive: true,
+        createdAt: '2030-01-01T10:00:00.000Z',
+        updatedAt: '2030-01-01T10:00:00.000Z',
+      };
+      mockedBookingApi.createAppointment.mockResolvedValue({
+        ...CREATED_APPOINTMENT,
+        customerId: null,
+      });
+      const user = userEvent.setup();
+
+      renderBookingPage(staffUser);
+
+      expect(screen.getByText('Modo Recepção ativo')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Nome completo/)).toHaveValue('');
+      expect(screen.getByLabelText(/Telefone/)).toHaveValue('');
+      expect(screen.getByLabelText(/E-mail/)).toHaveValue('');
+
+      await selectServiceAndFirstSlot(user);
+      await fillValidCustomerDetails(user);
+      await user.click(screen.getByRole('button', { name: 'Confirmar agendamento' }));
+
+      expect(await screen.findByRole('heading', { name: 'Agendamento confirmado!' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: 'Voltar para Agenda' }),
+      ).toHaveAttribute('href', '/admin/agenda');
+      expect(
+        screen.queryByRole('link', { name: 'Ver Meus Agendamentos' }),
+      ).not.toBeInTheDocument();
+    },
+  );
 });

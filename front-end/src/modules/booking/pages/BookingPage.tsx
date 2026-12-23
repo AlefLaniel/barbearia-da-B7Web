@@ -5,9 +5,14 @@ import {
   isApiClientError,
 } from '../../../infra/http/api-client';
 import { FeedbackBanner } from '../../../shared/components/FeedbackBanner';
+import { formatPhoneInput } from '../../../shared/formatters/phone-formatter';
 import { useBarbershopTime } from '../../../app/BarbershopTime';
+import { useAuth } from '../../auth/AuthContext';
 import { APPOINTMENT_CONFLICT_CODE } from '../booking.api';
-import type { CustomerDetailsFormValues } from '../booking.schema';
+import {
+  EMPTY_CUSTOMER_DETAILS,
+  type CustomerDetailsFormValues,
+} from '../booking.schema';
 import type { Appointment, AvailabilitySlot } from '../booking.types';
 import { BookingConfirmation } from '../components/BookingConfirmation';
 import { BookingDatePicker } from '../components/BookingDatePicker';
@@ -37,12 +42,23 @@ function buildSubmitFeedback(error: unknown): SubmitFeedback {
 }
 
 export function BookingPage() {
+  const { user } = useAuth();
   const today = useBarbershopTime().today();
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState(today);
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null);
   const [submitFeedback, setSubmitFeedback] = useState<SubmitFeedback | null>(null);
   const [confirmedAppointment, setConfirmedAppointment] = useState<Appointment | null>(null);
+
+  const isReceptionMode = user?.role === 'EMPLOYEE' || user?.role === 'ADMIN';
+  const initialCustomerDetails: CustomerDetailsFormValues =
+    user?.role === 'CUSTOMER'
+      ? {
+          customerName: user.name,
+          customerPhone: formatPhoneInput(user.phone) || user.phone,
+          customerEmail: user.email,
+        }
+      : EMPTY_CUSTOMER_DETAILS;
 
   const servicesQuery = useActiveServices();
   const availabilityQuery = useDayAvailability(selectedDate, selectedServiceId);
@@ -89,7 +105,13 @@ export function BookingPage() {
   }
 
   if (confirmedAppointment) {
-    return <BookingConfirmation appointment={confirmedAppointment} onNewBooking={handleNewBooking} />;
+    return (
+      <BookingConfirmation
+        appointment={confirmedAppointment}
+        isReceptionMode={isReceptionMode}
+        onNewBooking={handleNewBooking}
+      />
+    );
   }
 
   const services = servicesQuery.data ?? [];
@@ -99,15 +121,25 @@ export function BookingPage() {
       <header className="space-y-2">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
           <CalendarCheck aria-hidden="true" className="h-3.5 w-3.5" />
-          Área do Cliente
+          {isReceptionMode ? 'Modo Recepção' : 'Área do Cliente'}
         </span>
         <h1 id="booking-page-heading" className="text-2xl font-bold tracking-tight text-stone-950 sm:text-3xl">
           Agendar Horário
         </h1>
         <p className="max-w-2xl text-sm text-stone-600 sm:text-base">
-          Escolha o serviço, a data e um horário livre. Depois, informe seus dados para confirmar.
+          {isReceptionMode
+            ? 'Escolha o serviço, a data e o horário livre para registrar um atendimento presencial ou por telefone em nome do cliente.'
+            : 'Escolha o serviço, a data e um horário livre. Depois, informe seus dados para confirmar.'}
         </p>
       </header>
+
+      {isReceptionMode ? (
+        <FeedbackBanner
+          variant="info"
+          title="Modo Recepção ativo"
+          message="Você está registrando um agendamento em nome de terceiro. Os campos abaixo iniciam em branco e o horário não será vinculado à sua conta da equipe."
+        />
+      ) : null}
 
       <BookingStep stepNumber={1} title="Escolha o serviço">
         {servicesQuery.isPending ? (
@@ -147,7 +179,7 @@ export function BookingPage() {
         )}
       </BookingStep>
 
-      <BookingStep stepNumber={3} title="Seus dados">
+      <BookingStep stepNumber={3} title={isReceptionMode ? 'Dados do cliente' : 'Seus dados'}>
         {submitFeedback ? (
           <FeedbackBanner
             variant="error"
@@ -157,6 +189,8 @@ export function BookingPage() {
           />
         ) : null}
         <CustomerDetailsForm
+          key={user ? `${user.id}-${user.role}` : 'guest'}
+          initialValues={initialCustomerDetails}
           isSubmitting={createAppointment.isPending}
           isSubmitDisabled={!selectedServiceId || !selectedSlot}
           onSubmit={handleSubmit}

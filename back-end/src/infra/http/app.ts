@@ -31,6 +31,10 @@ import { ServicesController } from '../../modules/services/services.controller.j
 import { PrismaServicesRepository } from '../../modules/services/services.repository.js';
 import { registerServicesRoutes } from '../../modules/services/services.routes.js';
 import { ServicesService } from '../../modules/services/services.service.js';
+import { UsersController } from '../../modules/users/users.controller.js';
+import { PrismaUsersRepository } from '../../modules/users/users.repository.js';
+import { registerUsersRoutes } from '../../modules/users/users.routes.js';
+import { UsersService } from '../../modules/users/users.service.js';
 import { prisma as defaultPrismaClient } from '../database/prisma-client.js';
 import { configureAuthGuard } from './auth-guard.js';
 import { errorHandler, notFoundHandler } from './error-handler.js';
@@ -119,6 +123,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
             'Auto-cadastro de clientes, login com JWT e consulta do perfil autenticado',
         },
         {
+          name: 'Users',
+          description:
+            'Gestão administrativa de equipe e usuários do sistema (exclusivo ADMIN)',
+        },
+        {
           name: 'Services',
           description: 'Catálogo e gestão lógica dos serviços da barbearia',
         },
@@ -188,6 +197,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   const authController = new AuthController(authService);
   registerAuthRoutes(app, authController);
+
+  const usersRepository = new PrismaUsersRepository(prismaClient);
+  const usersService = new UsersService(usersRepository);
+  const usersController = new UsersController(usersService);
+  registerUsersRoutes(app, usersController);
 
   const servicesRepository = new PrismaServicesRepository(prismaClient);
   const servicesService = new ServicesService(servicesRepository);
